@@ -1779,6 +1779,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)
             _settle(page, min(args.settle, 600))
             page.mouse.move(0, 0)
+            here = page.url  # where the load landed (after any redirect): the state is of this page
             loc = page.locator(selector).first
             st: Dict = {"width": w, "action": action, "selector": selector}
             # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
@@ -1789,7 +1790,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
                 sshot = out / f"{w}-{name}.png"
                 page.screenshot(path=str(sshot))
                 captures[f"{w} {name}"] = str(sshot)
-                if not _same_url(page.url, url):
+                if not _same_url(page.url, here):
                     # Another page is not a state of this one. Path only: a query can carry a token.
                     st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
                 else:

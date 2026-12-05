@@ -4,9 +4,12 @@ Pure functions run everywhere; the browser tests capture tests/fixtures/atelier/
 Chromium is missing. No test touches the network.
 """
 import contextlib
+import functools
+import http.server
 import io
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -165,6 +168,33 @@ class StatesEndToEnd(unittest.TestCase):
         keys = {f["key"] for f in ev["findings"]}
         self.assertIn("state|menu-390|direction|radius|12", keys)
         self.assertIn("state|menu-1440|direction|radius|12", keys)
+
+    def test_a_state_on_a_redirected_page_is_measured(self):
+        class Redirecting(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/old"):
+                    self.send_response(301)
+                    self.send_header("Location", "/states.html")
+                    self.end_headers()
+                    return
+                super().do_GET()
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Redirecting, directory=str(FIXTURES)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            out = self.root / "redirected"
+            run(["capture", f"http://127.0.0.1:{server.server_address[1]}/old", "--out", str(out), "--widths", "1440", "--settle", "100",
+                 "--tabs", "0", "--no-reduced-motion", "--state", "1440:menu=click:#menu-toggle"])
+        finally:
+            server.shutdown()
+            server.server_close()
+        ev = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
+        menu = ev["states"][0]
+        self.assertIsNone(menu["navigated"], "the menu opened in place on the page the load landed on")
+        self.assertTrue(menu["measured"])
+        self.assertIn("state|menu|contrast|#9a9a9a|#f4f1ea|False", {f["key"] for f in ev["findings"]})
 
     def test_programmatic_focus_shows_the_focus_visible_ring(self):
         from playwright.sync_api import sync_playwright
