@@ -142,6 +142,24 @@ The direction board, with a deliberately failing third palette:
   - **The `/browse` path:** running `measure.js` and then `report` has not been tested.
   - **Pseudo-locale:** not checked against real right-to-left or CJK text.
 
+## 0.3.0: direction contract
+
+| Check | Result |
+|---|---|
+| `conforming.html` captured with `--direction` (two faces, four sizes, an 8px rhythm, 0 or 4px corners, no shadow or motion, rust accent under 1% of the first viewport) | 0 findings, 0 open pattern questions; all conformance rows ok; "warm paper" and "tracked labels" struck because the contract embraces them |
+| `violating.html` captured against the same contract | Every planted drift found: unused declared faces, two undeclared faces, white ground, three off-palette colours, accent at 23% of the first viewport (budget 5%), 7 type sizes (max 4), gaps of 13px and 22px on an 8px base, 12px radii, card shadows, an animation, a missing `--rule` token, and the gradient, equal-cards and violet-accent patterns from the avoid list |
+| Same page with `--references` (the conforming page as reference) | Notes on type sizes, accent share, colours, shadows and gaps outside the reference's range; none on faces |
+| `--vision` | Four simulation screenshots written, each different from the normal capture; the red and green status text reported as a `colour-vision` finding |
+| `clean.html` (no `--direction`) | Still 0 findings and 0 questions: the new checks add nothing to a clean page |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.3.0)
+
+- A full headless `/atelier` run using the contract. The contract, reference and vision checks are verified on fixtures only, not on a real build loop with a reviewer.
+- Reference anatomy measured on real public sites (cookie walls, heavy client rendering, sites that block headless browsers).
+- Whether the benchmark notes improve the reviewer's comparative findings; that needs paired runs with and without `--references`.
+- Faces served from a cross-origin stylesheet that hides its `@font-face` rules: they are expected to appear in `document.fonts`, but this was not tested.
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.
