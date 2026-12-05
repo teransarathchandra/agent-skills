@@ -19,8 +19,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - Signed-in pages: `--storage-state` (capture and survey) uses a saved Playwright session. It is read in place, never copied, and recorded only as "signed in with --storage-state". A redirected capture says where it landed (scheme, host and path only).
   - `controls_max` is also checked per page, with each button style described (fill, text, corners, border, size, weight, height).
 
-### Fixed
-- `atelier`: custom properties are now read from the computed style as well, so pages whose CSS the browser will not expose (cross-origin stylesheets, `file://` pages) get token adherence and contract token checks instead of skipping them.
 - `atelier` 0.3.0, the direction as a contract. Atelier now measures the design decisions, not only hygiene. Design and research: `docs/superpowers/specs/2026-12-05-atelier-direction-contract.md`; tests: `tests/test_atelier_direction.py`, with conforming and drifting fixture pages.
   - The picked entry of `review/directions.json` (the file the board already renders) is a **direction contract**: faces, role and extra colours (hex or `:root` custom property names), accent budget, type-size budget, spacing base, corner radii, shadow and motion stance, and patterns to avoid or embrace (`references/contract.md`). Unknown keys and bad values stop the run, so a typo cannot switch a check off.
   - `capture` and `report --direction` check the render against it: a "Direction conformance" table (declared, rendered, result) and `direction` findings. They cover a face that never loaded and shows a fallback, an undeclared face, a colour that is neither declared nor a mix of two declared colours, the accent over budget, extra type sizes, gaps off the spacing base, unlisted radii, shadows or animation against the stance, and avoided patterns. Embraced patterns are struck from the pattern questions automatically.
@@ -38,6 +36,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - `scripts/measure.js` works with any browser tool that runs JavaScript; `atelier.py report` turns its output into the same evidence.md.
   - `contrast` checks planned token pairs before anything is built.
   - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped; `capture` keeps the state's latest-capture line current.
+
+### Fixed
+- `atelier`: custom properties are now read from the computed style as well, so pages whose CSS the browser will not expose (cross-origin stylesheets, `file://` pages) get token adherence and contract token checks instead of skipping them.
 
 ## [0.8.0] - 2026-12-05
 

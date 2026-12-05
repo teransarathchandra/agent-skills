@@ -1806,10 +1806,10 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
 
 # Links a survey never follows: they can sign the session out or change data.
 DESTRUCTIVE = re.compile(
-    r"log[-_]?(out|off)|sign[-_]?(out|off)|delete|remove|destroy|purge|wipe|erase|unsubscribe|deactivate|disable|enable|"
-    r"revoke|reset|cancel|archive|disconnect|unlink|leave|terminate|close|approve|reject|decline|accept|confirm|verify|"
-    r"toggle|switch|activate|checkout|purchase|pay|order|transfer|send|publish|invite|impersonate|sudo|undo|clear|flush",
-    re.I)
+    r"(^|[/_.#!-])(log[-_]?(out|off)|sign[-_]?(out|off)|delete|remove|destroy|purge|wipe|erase|unsubscribe|deactivate|disable|"
+    r"enable|revoke|reset|cancel|archive|disconnect|unlink|leave|terminate|close|approve|reject|decline|accept|confirm|verify|"
+    r"toggle|switch|activate|checkout|purchase|pay|order|transfer|send|publish|invite|impersonate|sudo|undo|clear|flush)"
+    r"(?=$|[/_.#!?-])", re.I)  # whole words in the site's own path: /border and a project folder named order-portal pass
 PAGE_EXTENSIONS = ("", ".html", ".htm", ".php", ".asp", ".aspx")
 
 
@@ -1887,8 +1887,8 @@ def discover_routes(start: str, hrefs: Iterable[str], limit: int) -> List[str]:
         frag = u.fragment if _hash_route(u.fragment) else ""
         url = urllib.parse.urlunsplit((u.scheme, u.netloc.lower(), u.path or "/", "", frag))
         ext = os.path.splitext(u.path.rsplit("/", 1)[-1])[1].lower()
-        if (ext not in PAGE_EXTENSIONS or DESTRUCTIVE.search(urllib.parse.unquote(u.path + "#" + frag))
-                or not same_site(url, start) or url == _bare(start) or url in found):
+        if (ext not in PAGE_EXTENSIONS or not same_site(url, start) or url == _bare(start) or url in found
+                or DESTRUCTIVE.search(urllib.parse.unquote(route_label(url, start)))):
             continue
         found.append(url)
     return found

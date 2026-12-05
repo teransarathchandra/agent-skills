@@ -185,6 +185,12 @@ class Routes(unittest.TestCase):
         self.assertEqual(at.discover_routes(start, hrefs, 10),
                          ["https://ex.com/pricing", "https://ex.com/docs/", "https://ex.com/blog/post.html", "https://ex.com/a", "https://ex.com/b"])
         self.assertEqual(len(at.discover_routes(start, hrefs, 2)), 2)
+        self.assertEqual(at.discover_routes(start, ["/border", "/preset", "/disclosure", "/orders-history", "/order", "/a/log-out", "/x.delete.html"], 9),
+                         ["https://ex.com/border", "https://ex.com/preset", "https://ex.com/disclosure", "https://ex.com/orders-history"],
+                         "whole words only")
+        project = "file:///srv/acme-payments/order-portal/index.html"
+        self.assertEqual(at.discover_routes(project, ["pricing.html", "cancel.html"], 5), ["file:///srv/acme-payments/order-portal/pricing.html"],
+                         "the folder a local site sits in is not part of the check")
         local = "file:///srv/site/index.html"
         self.assertEqual(at.discover_routes(local, ["pricing.html", "../up.html", "file:///etc/passwd", "logout.html"], 5),
                          ["file:///srv/site/pricing.html"])
