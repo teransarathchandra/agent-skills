@@ -1503,6 +1503,114 @@ def _context_inputs(args) -> Tuple[Optional[Dict], Optional[List[Tuple[str, Dict
     return direction, references
 
 
+def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_opts: Optional[Dict] = None) -> Dict:
+    """Capture and measure one page in an open browser: each width, the focus probe, vision, states, pseudo-locale
+    and reduced motion, as `args` asks. Returns the raw parts for build_evidence and the URL the first load landed on."""
+    ctx_opts = ctx_opts or {}
+    script = MEASURE_JS.read_text(encoding="utf-8")
+    viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
+    landed = ""
+    for w in widths:
+        ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
+        page = ctx.new_page()
+        page.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:160]}"))
+        page.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:160]}"))
+        page.on("response", lambda r: r.status >= 400 and console.append(f"HTTP {r.status}: {r.url[-100:]}"))
+        page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+        landed = landed or page.url
+        _settle(page, args.settle)
+        shot = out / f"{w}.png"
+        try:
+            page.screenshot(path=str(shot), full_page=True, timeout=20000)
+        except Exception:  # noqa: BLE001 - e.g. standalone SVG documents
+            page.screenshot(path=str(shot), timeout=20000)
+            console.append(f"capture at {w}: full-page screenshot failed; {shot.name} is the viewport only")
+        captures[f"{w} full page"] = str(shot)
+        if w <= 480:
+            vshot = out / f"{w}-viewport.png"
+            page.screenshot(path=str(vshot))
+            captures[f"{w} viewport"] = str(vshot)
+        viewports[w] = _measure(page, script)
+        if w == max(widths):
+            page.mouse.move(0, 0)
+            _measure(page, script, "atelierFocusSnapshot()")
+            seen_idx = set()
+            for _ in range(args.tabs):
+                page.keyboard.press("Tab")
+                page.wait_for_timeout(220)
+                step = page.evaluate("atelierFocusCheck()")
+                if step and step.get("index", -1) >= 0:
+                    if step["index"] in seen_idx:
+                        break  # focus wrapped around the page
+                    seen_idx.add(step["index"])
+                focus.append(step)
+            page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        if args.vision and w == max(widths):
+            # Chromium simulates the deficiency at paint time; screenshots for the reviewer, first viewport only.
+            cdp = None
+            try:
+                cdp = ctx.new_cdp_session(page)
+                page.evaluate("scrollTo(0, 0)")
+                for kind in VISION_KINDS:
+                    cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": kind})
+                    vshot = out / f"{w}-vision-{kind}.png"
+                    page.screenshot(path=str(vshot))
+                    captures[f"{w} vision {kind}"] = str(vshot)
+            except Exception as exc:  # noqa: BLE001 - CDP is Chromium-only
+                console.append(f"vision captures not taken: {str(exc).splitlines()[0][:100]}")
+            finally:
+                # Never let a simulation leak into the state and pseudo-locale captures that follow.
+                if cdp is not None:
+                    try:
+                        cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": "none"})
+                        cdp.detach()
+                    except Exception:  # noqa: BLE001
+                        pass
+        for sw, name, action, selector in args.state:
+            if sw != w:
+                continue
+            # Each state starts from a fresh load, so no earlier click, hover or focus leaks into it.
+            page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+            _settle(page, min(args.settle, 600))
+            page.mouse.move(0, 0)
+            loc = page.locator(selector).first
+            try:
+                getattr(loc, action)(timeout=5000)
+                page.wait_for_timeout(450)
+                sshot = out / f"{w}-{name}.png"
+                page.screenshot(path=str(sshot))
+                captures[f"{w} {name}"] = str(sshot)
+            except Exception as exc:  # noqa: BLE001
+                console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
+        if args.pseudo_locale and w in (max(widths), min(widths)):
+            page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
+            _settle(page, args.settle)
+            _measure(page, script, "atelierPseudoLocalize()")
+            page.wait_for_timeout(200)
+            pshot = out / f"{w}-pseudo-locale.png"
+            page.screenshot(path=str(pshot), full_page=True)
+            captures[f"{w} pseudo-locale"] = str(pshot)
+            pseudo[w] = page.evaluate("atelierMeasure()")
+        ctx.close()
+    if not args.no_reduced_motion:
+        w = max(widths)
+        ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, reduced_motion="reduce", **ctx_opts)
+        page = ctx.new_page()
+        page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+        _settle(page, 300)
+        rshot = out / f"{w}-reduced-motion.png"
+        page.screenshot(path=str(rshot), full_page=True)
+        captures[f"{w} reduced motion"] = str(rshot)
+        ctx.close()
+    seen, unique = set(), []
+    for c in console:
+        if c not in seen:
+            seen.add(c)
+            unique.append(c)
+    return {"viewports": viewports, "pseudo": pseudo, "captures": captures, "console": unique, "focus": focus,
+            "landed": landed or url}
+
+
 def cmd_capture(args) -> int:
     direction, references = _context_inputs(args)
     widths = [int(w) for w in args.widths.split(",")]
@@ -1514,109 +1622,12 @@ def cmd_capture(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     url = _url(args.target)
-    script = MEASURE_JS.read_text(encoding="utf-8")
-    viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
     with _playwright()() as p:
         browser = p.chromium.launch()
-        for w in widths:
-            ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True)  # measure.js is injected
-            page = ctx.new_page()
-            page.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:160]}"))
-            page.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:160]}"))
-            page.on("response", lambda r: r.status >= 400 and console.append(f"HTTP {r.status}: {r.url[-100:]}"))
-            page.goto(url, wait_until="load", timeout=args.timeout * 1000)
-            _settle(page, args.settle)
-            shot = out / f"{w}.png"
-            try:
-                page.screenshot(path=str(shot), full_page=True, timeout=20000)
-            except Exception:  # noqa: BLE001 - e.g. standalone SVG documents
-                page.screenshot(path=str(shot), timeout=20000)
-                console.append(f"capture at {w}: full-page screenshot failed; {shot.name} is the viewport only")
-            captures[f"{w} full page"] = str(shot)
-            if w <= 480:
-                vshot = out / f"{w}-viewport.png"
-                page.screenshot(path=str(vshot))
-                captures[f"{w} viewport"] = str(vshot)
-            viewports[w] = _measure(page, script)
-            if w == max(widths):
-                page.mouse.move(0, 0)
-                _measure(page, script, "atelierFocusSnapshot()")
-                seen_idx = set()
-                for _ in range(args.tabs):
-                    page.keyboard.press("Tab")
-                    page.wait_for_timeout(220)
-                    step = page.evaluate("atelierFocusCheck()")
-                    if step and step.get("index", -1) >= 0:
-                        if step["index"] in seen_idx:
-                            break  # focus wrapped around the page
-                        seen_idx.add(step["index"])
-                    focus.append(step)
-                page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
-            if args.vision and w == max(widths):
-                # Chromium simulates the deficiency at paint time; screenshots for the reviewer, first viewport only.
-                cdp = None
-                try:
-                    cdp = ctx.new_cdp_session(page)
-                    page.evaluate("scrollTo(0, 0)")
-                    for kind in VISION_KINDS:
-                        cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": kind})
-                        vshot = out / f"{w}-vision-{kind}.png"
-                        page.screenshot(path=str(vshot))
-                        captures[f"{w} vision {kind}"] = str(vshot)
-                except Exception as exc:  # noqa: BLE001 - CDP is Chromium-only
-                    console.append(f"vision captures not taken: {str(exc).splitlines()[0][:100]}")
-                finally:
-                    # Never let a simulation leak into the state and pseudo-locale captures that follow.
-                    if cdp is not None:
-                        try:
-                            cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": "none"})
-                            cdp.detach()
-                        except Exception:  # noqa: BLE001
-                            pass
-            for sw, name, action, selector in args.state:
-                if sw != w:
-                    continue
-                # Each state starts from a fresh load, so no earlier click, hover or focus leaks into it.
-                page.goto(url, wait_until="load", timeout=args.timeout * 1000)
-                _settle(page, min(args.settle, 600))
-                page.mouse.move(0, 0)
-                loc = page.locator(selector).first
-                try:
-                    getattr(loc, action)(timeout=5000)
-                    page.wait_for_timeout(450)
-                    sshot = out / f"{w}-{name}.png"
-                    page.screenshot(path=str(sshot))
-                    captures[f"{w} {name}"] = str(sshot)
-                except Exception as exc:  # noqa: BLE001
-                    console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
-            if args.pseudo_locale and w in (max(widths), min(widths)):
-                page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
-                _settle(page, args.settle)
-                _measure(page, script, "atelierPseudoLocalize()")
-                page.wait_for_timeout(200)
-                pshot = out / f"{w}-pseudo-locale.png"
-                page.screenshot(path=str(pshot), full_page=True)
-                captures[f"{w} pseudo-locale"] = str(pshot)
-                pseudo[w] = page.evaluate("atelierMeasure()")
-            ctx.close()
-        if not args.no_reduced_motion:
-            w = max(widths)
-            ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, reduced_motion="reduce")
-            page = ctx.new_page()
-            page.goto(url, wait_until="load", timeout=args.timeout * 1000)
-            _settle(page, 300)
-            rshot = out / f"{w}-reduced-motion.png"
-            page.screenshot(path=str(rshot), full_page=True)
-            captures[f"{w} reduced motion"] = str(rshot)
-            ctx.close()
+        raw = capture_page(browser, url, out, args, widths)
         browser.close()
-    seen, unique = set(), []
-    for c in console:
-        if c not in seen:
-            seen.add(c)
-            unique.append(c)
-    ev = build_evidence(url, viewports, focus=focus, console=unique, pseudo=pseudo, captures=captures,
-                        direction=direction, references=references)
+    ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
+                        captures=raw["captures"], direction=direction, references=references)
     return _write_evidence(ev, out, args.compare)
 
 
