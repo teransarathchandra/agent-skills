@@ -38,10 +38,10 @@ None of these checks a state against the product's own direction, or separates w
 
 ## Acceptance
 
-- [ ] A fixture menu that opens with low-contrast text, an undeclared button style, a 12px radius and a heavy shadow gives `state|menu|…` findings for each, and nothing the closed page already had.
-- [ ] The menu element is visible in the state's own measurement (measuring does not close it).
-- [ ] A focus ring that exists only under `:focus-visible` is present in a `focus:` state.
-- [ ] A state whose click navigates is noted with the path and not measured.
-- [ ] `--compare` reports a state finding as resolved once the fix lands.
-- [ ] `dossier` on a fixture run folder writes one HTML file with no external requests, escaped page text, every pass in order, the open measured findings of the last pass, and named gaps for anything missing.
-- [ ] A real site: one open state measured, with the screenshot confirming it stayed open.
+- [x] A fixture menu that opens with low-contrast text, an undeclared button style, a 12px radius and a heavy shadow gives `state|menu|…` findings for each, and nothing the closed page already had.
+- [x] The menu element is visible in the state's own measurement (measuring does not close it).
+- [x] A focus ring that exists only under `:focus-visible` is present in a `focus:` state.
+- [x] A state whose click navigates is noted with the path and not measured.
+- [x] `--compare` reports a state finding as resolved once the fix lands.
+- [x] `dossier` on a fixture run folder writes one HTML file with no external requests, escaped page text, every pass in order, the open measured findings of the last pass, and named gaps for anything missing.
+- [x] A real site: one open state measured, with the screenshot confirming it stayed open.

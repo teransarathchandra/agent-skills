@@ -5,6 +5,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- `atelier` 0.5.0, measured states and the run dossier. Design and research: `docs/superpowers/specs/2026-12-05-atelier-states-and-dossier.md`; tests: `tests/test_atelier_states.py` (a menu fixture that closes on scroll) and `tests/test_atelier_dossier.py`.
+  - Every `--state` (an open menu, a dialog, hover, focus) is now measured, not only captured. It gets the page's checks and the direction contract, and evidence.md lists only what the state adds at that width, keyed `state|<name>|…` so `--compare` tracks it. Type-size and button-style budgets count page and state together. Overlays, first-viewport shares, motion and spacing are not checked in a state. A click that navigates is noted with its path, and a click that changed nothing asks for the capture to be checked rather than passing as clean.
+  - `dossier` writes `review/dossier.html`, one offline record of a run: the direction and brief, every pass with resolved, new and persisting findings, what is still open, conformance first against last, states, surveys, references, captures, and a named list of what the run is missing. It reads known paths only, escapes all text, has no scripts or remote resources, and links captures by relative path.
 - `atelier` 0.4.0, the product, not the page. Design and research: `docs/superpowers/specs/2026-12-05-atelier-survey-and-schemes.md`; tests: `tests/test_atelier_survey.py`, with a small linked fixture site, two dark-theme pages and a signed-in test server on 127.0.0.1.
   - `survey` captures several routes of one product in one browser (`--routes`, opt-in `--discover`, `--max-routes`) and writes `survey.md` beside each route's own evidence.md. It covers:
     - the direction's type-size budget and the new button-style budget (`controls_max`), checked on the union of routes;

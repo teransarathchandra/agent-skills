@@ -43,6 +43,8 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `capture … --references review/references/*/evidence.json` | The build's anatomy (type sizes, colours, accent share, density, button styles, radii, gaps, line length) beside each reference site's, measured with the same tool |
 | `capture … --vision` | First-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia |
 | `capture … --scheme dark [--dark-class dark]` | The page in its dark theme, checked against the contract's dark colours; class- and storage-switched themes included |
+| `capture … --state "390:menu=click:button.menu"` | The page with a menu, dialog, hover or focus state open, measured: only what the state adds (contrast, budgets, radii, shadows) is reported |
+| `dossier review` | One offline HTML record of the run: direction, brief, every pass with what it fixed, what is still open, conformance first against last, states, surveys, references and captures |
 | `survey <url> --routes /pricing /settings [--discover]` | Several routes of one product: type-size and button-style budgets across routes, findings seen on many routes, an inventory of one-offs, sign-in walls (`--storage-state` to survey signed in) |
 | `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |
 | `vision ok=#30a46c danger=#e5484d …` | Planned status or chart colours that merge under simulated colour-vision deficiency |

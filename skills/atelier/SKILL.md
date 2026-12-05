@@ -7,7 +7,7 @@ argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Atelier
@@ -77,7 +77,7 @@ Build in the existing framework and conventions. Preserve business logic, routes
 
 ### 6. Render
 
-Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN`, adding `--direction review/directions.json` when the contract exists and `--references review/references/*/evidence.json` when reference captures do (details and flags in [references/evidence.md](references/evidence.md); add `--vision` when status or chart colours carry meaning). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, hover, focus, empty, error, loading), and writes `evidence.md`: computed contrast (each failure with a passing fix), focus, overflow, clipped text, target sizes, names, token adherence, colour-vision collisions, runtime errors, pattern questions, the build's conformance to its direction contract, and its anatomy beside the references'. Add `--pseudo-locale` for any surface that will be translated. When the product has a dark theme, capture it too (`--scheme dark`, plus the hook its theme switch needs; survey.md). Open every capture and confirm it shows what its name says.
+Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN`, adding `--direction review/directions.json` when the contract exists and `--references review/references/*/evidence.json` when reference captures do (details and flags in [references/evidence.md](references/evidence.md); add `--vision` when status or chart colours carry meaning). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, dialog, hover, focus, empty, error, loading; each measured too, reporting only what it adds), and writes `evidence.md`: computed contrast (each failure with a passing fix), focus, overflow, clipped text, target sizes, names, token adherence, colour-vision collisions, runtime errors, pattern questions, the build's conformance to its direction contract, and its anatomy beside the references'. Add `--pseudo-locale` for any surface that will be translated. When the product has a dark theme, capture it too (`--scheme dark`, plus the hook its theme switch needs; survey.md). Open every capture and confirm it shows what its name says.
 
 Thresholds: at least 4.5:1 for body and essential UI text, placeholders included; at least 3:1 for large text, icons, input borders, chart marks and focus indicators (details in color.md). A reviewer cannot measure contrast from a screenshot, so the contrast ratios come from evidence.md. Without Python Playwright, capture with the gstack `/browse` skill or `playwright-cli` and run `scripts/measure.js` through it (evidence.md, "Other browser tools"). If no browser works, say so plainly and mark visual review as not done.
 
@@ -87,7 +87,7 @@ Load [references/critique.md](references/critique.md). Hand the captures, `evide
 
 ### 8. Record and report
 
-When the work touched more than one route, or a shared component or token, run `atelier.py survey` over the product's main routes and resolve its findings across routes (survey.md). Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language, including where the direction contract is kept so the next run can check against it. If the user keeps the ledger, record the final pass in it. Then report:
+When the work touched more than one route, or a shared component or token, run `atelier.py survey` over the product's main routes and resolve its findings across routes (survey.md). Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language, including where the direction contract is kept so the next run can check against it. If the user keeps the ledger, record the final pass in it. Write the run's record with `atelier.py dossier review` (evidence.md, "The run dossier") and give its path first in the report. Then report:
 
 - the direction and why;
 - what was built or changed;

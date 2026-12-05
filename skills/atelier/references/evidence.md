@@ -17,6 +17,8 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Comparison sheets
 - Cross-project ledger
 - Drift from DESIGN.md
+- States
+- The run dossier
 - Resuming a run
 - Other browser tools
 
@@ -32,6 +34,7 @@ python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 
 
 For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each `--state` (click, hover or focus a selector at a width, each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
 
+- Each `--state` is measured as well as captured ([States](#states)).
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
@@ -136,6 +139,35 @@ The model drifts toward the same palette and faces across unrelated projects (va
 ## Drift from DESIGN.md
 
 When refining a page whose direction is recorded, capture it before changing anything (`--out review/pass0`). Off-token colours and the type inventory show where the code has drifted from the recorded system; when DESIGN.md names a direction contract, add `--direction` with it and the conformance table shows the drift aspect by aspect. Report the drift (design-md.md); fix it only when asked.
+
+## States
+
+Each `--state` (an open menu, a dialog, hover, focus, an error) is measured with the same checks as its page and the direction contract. evidence.md lists only what the state adds to the page at that width, in a "States" section and in the findings as `state|<name>|…`, so `--compare` tracks a state across passes like anything else:
+
+- the type-size and button-style budgets count page and state together, so the third button style inside a dialog is the page's third;
+- overlays, first-viewport shares (the accent budget), motion, the spacing rhythm and unused faces describe the page at rest and are not checked in a state;
+- a page control that the open state covers is not counted against the state's target sizes; a small close button inside it is;
+- a click that navigates to another page is noted with its path and not measured: capture that page on its own;
+- "nothing new measured" comes with how many more visible text elements the state showed than the page. For a click that changed nothing, it asks you to check the capture rather than calling the state clean.
+
+Write states for every surface that opens or changes in place: menus, dialogs, popovers, validation errors, empty and loading states. Measuring reads the page without scrolling, blurring or moving the pointer, so a menu that closes on scroll stays open while it is measured.
+
+## The run dossier
+
+```bash
+python <skill>/scripts/atelier.py dossier review   # writes review/dossier.html
+```
+
+One HTML page for whoever reads the run, especially after an unattended one. It contains:
+
+- the picked direction's stances and the brief;
+- every pass in numeric order, with resolved, new and persisting findings, and what was resolved since the first pass;
+- the measured findings still open in the last pass;
+- direction conformance, first pass against last;
+- the last pass's states, each survey, the references, the captures and sheets, and the run state;
+- a "Not in this run" list naming what is missing (no brief, no contract, no references, fewer than two passes).
+
+It reads only known paths (`BRIEF.md`, `STATE.md`, `directions.json`, `pass*/evidence.json`, `survey*/survey.json`, `references/*/evidence.json`, `*.png` sheets), so a session file kept in `review/` by mistake never reaches it. All text is escaped. It has no scripts or remote resources and links captures by relative path, so it opens offline and still works when `review/` is zipped. Nothing in it is a score.
 
 ## Resuming a run
 
