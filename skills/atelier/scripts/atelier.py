@@ -41,12 +41,13 @@ SYSTEM_FONTS = {
     "serif", "sans-serif", "monospace", "cursive", "system-ui", "ui-serif", "ui-sans-serif", "ui-monospace",
     "-apple-system", "blinkmacsystemfont", "segoe ui", "arial", "helvetica", "helvetica neue", "times new roman",
     "times", "georgia", "courier new", "menlo", "monaco", "sf pro text", "sf pro display", "sf mono", "verdana",
-    "tahoma", "trebuchet ms", "consolas", "roboto",
+    "tahoma", "trebuchet ms", "consolas",
 }
 MAX_ROWS = 40
 # User-agent defaults: a rendered colour equal to one of these was never styled.
-UA_DEFAULTS = {"#0000ee": "default link blue", "#551a8b": "default visited purple", "#efefef": "default button grey",
-               "#e9e9ed": "default button grey", "#767676": "default input border", "#ff0000": "pure red"}  # findings table cap; the JSON keeps everything
+UA_DEFAULTS = {"#0000ee": "default link blue", "#551a8b": "default visited purple"}
+# Authored values often coincide with these; say so without claiming they were never styled.
+UA_LOOKALIKES = {"#efefef": "button grey", "#e9e9ed": "button grey", "#767676": "input border"}  # findings table cap; the JSON keeps everything
 
 RGB = Tuple[int, int, int]
 
@@ -272,7 +273,9 @@ def focus_findings(steps: List[Optional[Dict]]) -> List[Dict]:
             out.append(_finding("focus", "measured", None, "keyboard focus lands on an element that is not visible on screen", s["selector"],
                                 key=f"focus-hidden|{s['selector']}"))
         elif not s.get("changed"):
-            out.append(_finding("focus", "uncertain", None, "no visible change detected on keyboard focus (indicator may sit on a child; check the capture)",
+            why = ("focus is on a visually hidden control and its label or sibling does not change" if s.get("hiddenControl")
+                   else "no visible change detected on keyboard focus (indicator may sit on a child; check the capture)")
+            out.append(_finding("focus", "uncertain", None, why,
                                 s["selector"], key=f"focus-none|{s['selector']}"))
         elif (s.get("outlineRatio") is not None and s["outlineRatio"] < 3
               and not set(s["changed"]) - {"outlineStyle", "outlineWidth", "outlineColor"}):
@@ -300,7 +303,8 @@ def token_findings(m: Dict, width: int) -> Tuple[List[Dict], str]:
         rgb = hex_to_rgb(colour)
         name, dist = min(((n, delta_e(rgb, t)) for n, t in tokens.items()), key=lambda nd: nd[1])
         if dist > 0.02 and colour not in ("#ffffff", "#000000"):
-            ua = f", the browser's {UA_DEFAULTS[colour]}, so never styled" if colour in UA_DEFAULTS else ""
+            ua = (f", the browser's {UA_DEFAULTS[colour]}, so never styled" if colour in UA_DEFAULTS else
+                  f", matches the browser's default {UA_LOOKALIKES[colour]}" if colour in UA_LOOKALIKES else "")
             out.append((weight, _finding("off-token", "measured", width,
                                          f"{kind} {colour} is not a token colour{ua} (nearest {name} {rgb_to_hex(tokens[name])}, dE {dist:.3f})",
                                          selector, key=f"off-token|{colour}")))
@@ -351,16 +355,15 @@ def fingerprint(m: Dict) -> Dict:
 
 
 def planned_fingerprint(ground: str, ink: str, accent: Optional[str], display: Optional[str], body: Optional[str]) -> Dict:
-    for v in (ground, ink, accent):
-        if v:
-            hex_to_rgb(v)
-    return {"ground": ground.lower(), "ink": ink.lower(), "accent": accent.lower() if accent else None,
+    norm = lambda v: rgb_to_hex(hex_to_rgb(v)) if v else None  # noqa: E731 - "#FFF" -> "#ffffff"
+    ground, ink, accent = norm(ground), norm(ink), norm(accent)
+    return {"ground": ground, "ink": ink, "accent": accent,
             "display": display, "body": body or display, "dark": oklch(hex_to_rgb(ground))[0] < 0.45}
 
 
 def _near(a: Optional[str], b: Optional[str], span: float = 0.15) -> float:
     if not a or not b:
-        return 1.0 if a == b else 0.0
+        return 0.0  # a missing accent is not a shared one: black on white alone is not a house style
     return max(0.0, 1 - delta_e(hex_to_rgb(a), hex_to_rgb(b)) / span)
 
 
@@ -571,9 +574,11 @@ def ledger_read(path: Path) -> List[Dict]:
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
-            out.append(json.loads(line))
+            entry = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if isinstance(entry, dict) and isinstance(entry.get("fingerprint"), dict):
+            out.append(entry)
     return out
 
 
@@ -700,8 +705,13 @@ def _playwright():
 
 
 def _url(target: str) -> str:
-    p = Path(target)
-    return p.resolve().as_uri() if p.exists() else target
+    if re.match(r"^[a-zA-Z][\w+.-]*://", target) or target.startswith(("about:", "data:")):
+        return target
+    try:
+        p = Path(target)
+        return p.resolve().as_uri() if p.exists() else target
+    except OSError:
+        return target
 
 
 def _settle(page, settle_ms: int) -> None:
@@ -749,12 +759,20 @@ def _check_compare(path: Optional[str]) -> None:
         sys.exit(f"--compare: no such file: {path}")
 
 
+RESERVED_STATES = {"viewport", "pseudo-locale", "reduced-motion"}
+
+
 def cmd_capture(args) -> int:
     _check_compare(args.compare)
+    widths = [int(w) for w in args.widths.split(",")]
+    for sw, name, _action, _sel in args.state:
+        if sw not in widths:
+            sys.exit(f"--state {name}: width {sw} is not in --widths {args.widths}")
+        if name in RESERVED_STATES:
+            sys.exit(f"--state name {name!r} is reserved; choose another")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     url = _url(args.target)
-    widths = [int(w) for w in args.widths.split(",")]
     script = MEASURE_JS.read_text(encoding="utf-8")
     viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
     with _playwright()() as p:
@@ -852,10 +870,13 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
 
 def cmd_report(args) -> int:
     _check_compare(args.compare)
-    viewports = {}
+    viewports: Dict[int, Dict] = {}
     for f in args.measurements:
         data = json.loads(Path(f).read_text(encoding="utf-8"))
-        viewports[int(data["viewport"]["width"])] = data
+        w = int(data["viewport"]["width"])
+        if w in viewports:
+            sys.exit(f"two measurements for width {w} ({f}); give one file per width")
+        viewports[w] = data
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     return _write_evidence(build_evidence(args.target or "page", viewports), out, args.compare)
@@ -885,14 +906,14 @@ def cmd_contrast(args) -> int:
 
 def update_state(out: Path, evidence_md: Path) -> bool:
     """Keep review/STATE.md's 'Latest capture' line current when a run keeps one."""
-    for state in (out.parent / "STATE.md", out / "STATE.md"):
-        if state.is_file():
-            line = f"Latest capture: {evidence_md} ({_dt.datetime.now().replace(microsecond=0).isoformat()})"
-            text = state.read_text(encoding="utf-8")
-            new, n = re.subn(r"^Latest capture:.*$", line, text, flags=re.M)
-            state.write_text(new if n else text.rstrip("\n") + "\n" + line + "\n", encoding="utf-8")
-            return True
-    return False
+    state = out.resolve().parent / "STATE.md"
+    if state.parent.name != "review" or not state.is_file():  # only a run's own review/STATE.md
+        return False
+    line = f"Latest capture: {evidence_md} ({_dt.datetime.now().replace(microsecond=0).isoformat()})"
+    text = state.read_text(encoding="utf-8")
+    new, n = re.subn(r"^Latest capture:.*$", line, text, flags=re.M)
+    state.write_text(new if n else text.rstrip("\n") + "\n" + line + "\n", encoding="utf-8")
+    return True
 
 
 def cmd_ledger(args) -> int:
@@ -903,7 +924,10 @@ def cmd_ledger(args) -> int:
     if args.evidence:
         fp = json.loads(Path(args.evidence).read_text(encoding="utf-8"))["fingerprint"]
     elif args.ground and args.ink:
-        fp = planned_fingerprint(args.ground, args.ink, args.accent, args.display, args.body)
+        try:
+            fp = planned_fingerprint(args.ground, args.ink, args.accent, args.display, args.body)
+        except ValueError as exc:
+            sys.exit(f"colours must be hex: {exc}")
     else:
         sys.exit("give --evidence FILE, or --ground and --ink (plus --accent, --display, --body when known)")
     if args.action == "add":
@@ -928,10 +952,18 @@ def cmd_ledger(args) -> int:
 
 def cmd_board(args) -> int:
     directions = json.loads(Path(args.directions).read_text(encoding="utf-8"))
+    if not isinstance(directions, list) or not all(isinstance(d, dict) for d in directions):
+        sys.exit("directions.json must be a list of objects")
     for d in directions:
         for k in ("name", "ground", "ink"):
             if not d.get(k):
                 sys.exit(f"each direction needs name, ground and ink; missing {k!r} in {d.get('name', d)}")
+        for k in ("ground", "ink", "muted", "accent", "on_accent"):
+            if d.get(k):
+                try:
+                    hex_to_rgb(d[k])
+                except ValueError:
+                    sys.exit(f"{d['name']}: {k} must be a hex colour such as #1b1b1b, got {d[k]!r}")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     page_path = out / "board.html"

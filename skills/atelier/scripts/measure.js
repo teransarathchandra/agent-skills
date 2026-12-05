@@ -537,22 +537,56 @@
     return o;
   }
 
+  /** Elements that can carry a visually hidden control's focus style: its labels and next sibling. */
+  function proxiesOf(el) {
+    var out = [];
+    if (el.labels) Array.prototype.forEach.call(el.labels, function (l) { out.push(l); });
+    if (el.nextElementSibling) out.push(el.nextElementSibling);
+    return out;
+  }
+
   function atelierFocusSnapshot() {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     var n = 0;
-    document.querySelectorAll(INTERACTIVE).forEach(function (el) { resting.set(el, styleOf(el)); order.set(el, n); n++; });
+    document.querySelectorAll(INTERACTIVE).forEach(function (el) {
+      resting.set(el, styleOf(el));
+      proxiesOf(el).forEach(function (p) { if (!resting.has(p)) resting.set(p, styleOf(p)); });
+      order.set(el, n);
+      n++;
+    });
     return n;
+  }
+
+  function diffStyle(el) {
+    var before = resting.get(el);
+    if (!before) return ["(not snapshotted)"];
+    var now = styleOf(el);
+    return Object.keys(now).filter(function (k) { return now[k] !== before[k]; });
   }
 
   function atelierFocusCheck() {
     var el = document.activeElement;
     if (!el || el === document.body || el === document.documentElement) return null;
-    var before = resting.get(el);
-    var now = styleOf(el);
-    var changed = before ? Object.keys(now).filter(function (k) { return now[k] !== before[k]; }) : ["(not snapshotted)"];
+    var changed = diffStyle(el);
     var fr = el.getBoundingClientRect();
     var onScreen = fr.right > 0 && fr.left < window.innerWidth && fr.bottom > 0 && fr.top < window.innerHeight;
-    var res = { index: order.has(el) ? order.get(el) : -1, selector: selectorOf(el), tag: el.tagName.toLowerCase(), changed: changed, visible: visible(el) && onScreen };
+    var shown = el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : getComputedStyle(el).visibility !== "hidden";
+    var res = { index: order.has(el) ? order.get(el) : -1, selector: selectorOf(el), tag: el.tagName.toLowerCase(), changed: changed, visible: shown && onScreen };
+    // A visually hidden control (opacity 0 or 1px, e.g. a custom checkbox) shows focus on its label or sibling.
+    var hiddenControl = (el.checkVisibility && !el.checkVisibility({ opacityProperty: true })) || fr.width <= 1 || fr.height <= 1;
+    if (hiddenControl) {
+      res.hiddenControl = true;
+      res.changed = []; // its own outline is invisible; only the label or sibling can show focus
+      proxiesOf(el).forEach(function (p) {
+        var pc = diffStyle(p);
+        if (pc.length && pc[0] !== "(not snapshotted)" && visible(p)) { res.changed = res.changed.concat(pc); res.proxy = selectorOf(p); }
+      });
+      var pr = proxiesOf(el).filter(visible)[0];
+      if (pr) {
+        var r2 = pr.getBoundingClientRect();
+        res.visible = r2.right > 0 && r2.left < window.innerWidth && r2.bottom > 0 && r2.top < window.innerHeight;
+      }
+    }
     var cs = getComputedStyle(el);
     var oc = rgba(cs.outlineColor);
     // A transparent outline is the forced-colours technique; the visible indicator is drawn another way.

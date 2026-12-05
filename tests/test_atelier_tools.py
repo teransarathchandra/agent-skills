@@ -121,9 +121,12 @@ class Findings(unittest.TestCase):
                  {"selector": "a.none", "changed": [], "visible": True},
                  {"selector": "a.offscreen", "changed": ["outlineStyle"], "visible": False},
                  {"selector": "a.faint", "changed": ["outlineStyle", "outlineColor"], "visible": True, "outlineRatio": 1.4},
-                 {"selector": "a.twotone", "changed": ["outlineColor", "boxShadow"], "visible": True, "outlineRatio": 1.4}, None]
-        out = {f["where"]: f["confidence"] for f in at.focus_findings(steps)}
-        self.assertEqual(out, {"a.none": "uncertain", "a.offscreen": "measured", "a.faint": "measured"})
+                 {"selector": "a.twotone", "changed": ["outlineColor", "boxShadow"], "visible": True, "outlineRatio": 1.4},
+                 {"selector": "input.cb", "changed": [], "visible": True, "hiddenControl": True}, None]
+        found = at.focus_findings(steps)
+        out = {f["where"]: f["confidence"] for f in found}
+        self.assertEqual(out, {"a.none": "uncertain", "a.offscreen": "measured", "a.faint": "measured", "input.cb": "uncertain"})
+        self.assertIn("visually hidden control", next(f["what"] for f in found if f["where"] == "input.cb"))
 
     def test_pseudo_locale_reports_only_new_breakage(self):
         base = measure(overflow={"scrollWidth": 640, "culprits": []})
@@ -156,6 +159,13 @@ class FingerprintAndPatterns(unittest.TestCase):
         score, overlaps = at.similarity(a, b)
         self.assertLess(score, 0.3)
         self.assertEqual(overlaps, [])
+
+    def test_monochrome_palettes_are_not_close_on_palette_alone(self):
+        a = at.planned_fingerprint("#FFF", "#000", None, "Fraunces", "Fraunces")
+        self.assertEqual(a["ground"], "#ffffff")
+        b = at.planned_fingerprint("#ffffff", "#000000", None, "Inter", "Inter")
+        self.assertLess(at.similarity(a, b)[0], 0.7)
+        self.assertGreaterEqual(at.similarity(a, dict(b, display="Fraunces", body="Fraunces"))[0], 0.7)
 
     def test_warm_paper_question(self):
         fp = at.planned_fingerprint("#f4efe6", "#1b1b1b", "#b5432a", "Fraunces", "Fraunces")
@@ -202,6 +212,9 @@ class Ledger(unittest.TestCase):
                 self.assertIn("CLOSE", self.run_cli("ledger", "check", "--project", "two", *plan))
                 self.assertIn("Nothing to compare", self.run_cli("ledger", "check", "--project", "one", *plan))
                 self.assertEqual(at.ledger_check(at.ledger_read(path), at.planned_fingerprint("#fff", "#000", None, None, None), "one"), [])
+                with path.open("a", encoding="utf-8") as fh:
+                    fh.write('{"project": "x"}\n[1, 2]\n')
+                self.assertEqual(len(at.ledger_read(path)), 1)  # malformed entries are skipped
                 os.environ["ATELIER_LEDGER"] = "off"
                 self.assertIn("off", self.run_cli("ledger", "check", "--project", "two", *plan))
             finally:
@@ -241,6 +254,36 @@ class DirectionBoard(unittest.TestCase):
             self.assertNotIn("OLD-CAPTURE", text)
             self.assertTrue(text.startswith("Step: 7") and "Next: fix" in text)
             self.assertFalse(at.update_state(Path(tmp) / "elsewhere", Path(tmp) / "e.md"))
+            (Path(tmp) / "STATE.md").write_text("project status\n", encoding="utf-8")
+            self.assertFalse(at.update_state(Path(tmp) / "pass1", Path(tmp) / "pass1" / "evidence.md"))
+            self.assertEqual((Path(tmp) / "STATE.md").read_text(encoding="utf-8"), "project status\n")
+
+    def test_url_handling(self):
+        long_url = "https://example.com/p?token=" + "a" * 300
+        self.assertEqual(at._url(long_url), long_url)
+        self.assertTrue(at._url(str(FIXTURES / "clean.html")).startswith("file://"))
+
+    def test_off_token_lookalikes_are_not_called_unstyled(self):
+        m = measure(text=[text_group("#767676", "#ffffff")], tokens={"colours": {"--ink": [17, 17, 17, 1]}})
+        what = at.token_findings(m, 1440)[0][0]["what"]
+        self.assertIn("matches the browser's default input border", what)
+        self.assertNotIn("never styled", what)
+
+    def test_cli_rejects_bad_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "d.json"
+            bad.write_text('[{"name": "A", "ground": "cream", "ink": "#000"}]', encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                at.main(["board", str(bad), "--out", tmp])
+            with self.assertRaises(SystemExit):
+                at.main(["capture", "x.html", "--out", tmp, "--widths", "1440", "--state", "390:menu=button"])
+            with self.assertRaises(SystemExit):
+                at.main(["capture", "x.html", "--out", tmp, "--widths", "390", "--state", "390:viewport=button"])
+            m = measure()
+            for name in ("a.json", "b.json"):
+                (Path(tmp) / name).write_text(json.dumps(m), encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                at.main(["report", str(Path(tmp) / "a.json"), str(Path(tmp) / "b.json"), "--out", tmp])
 
     def test_state_parsing(self):
         self.assertEqual(at.parse_state("390:menu=button.menu"), (390, "menu", "click", "button.menu"))
