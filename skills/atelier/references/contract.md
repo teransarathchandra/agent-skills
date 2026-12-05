@@ -33,8 +33,8 @@ python <skill>/scripts/atelier.py capture <url> --out review/pass1 --direction r
 | `accent_budget` | `0.05` | Most of the first viewport the accent may paint, as a share (fills, not accent text) |
 | `type_sizes_max` | `5` | Most distinct font sizes on the page |
 | `spacing_base` | `8` | Vertical gaps between stacked blocks should be multiples of this |
-| `radii` | `[0, 4, "pill"]` | Allowed rounded corners in px, plus `"pill"`. Square corners are always allowed |
-| `shadows` | `"none"` | `none`, `subtle` (no blur over 24px, offset over 16px or coloured glow) or `any` |
+| `radii` | `[0, 4, "pill"]` | Allowed rounded corners in px, plus `"pill"`. Every corner of a box is checked. Square corners are always allowed |
+| `shadows` | `"none"` | `none`, `subtle` (no blur over 24px, offset over 16px or coloured glow) or `any`. Covers `box-shadow`, `filter: drop-shadow()` and `text-shadow` |
 | `motion` | `"feedback"` | `none` (no CSS animation), `feedback` (at most three animated elements: spinners, progress) or `expressive` |
 | `avoid` | `["equal-cards", "glass"]` | Pattern ids the brief rejects |
 | `embrace` | `["tracked-labels"]` | Pattern ids the brief chose; their pattern questions are struck |
@@ -57,8 +57,8 @@ evidence.md gains a "Direction conformance" table (declared, rendered, result) a
 | Accent budget | accent fills more of the first viewport than the budget | measured |
 | Type sizes | more distinct sizes than allowed | measured |
 | Spacing | over 20% of at least five vertical gaps are off the base | uncertain |
-| Radii | a rounded corner not in the list | measured |
-| Shadows | any shadow under `none`; a heavy or coloured one under `subtle` | measured |
+| Radii | a rounded corner not in the list, on any of a box's four corners | measured |
+| Shadows | any box, drop or text shadow under `none`; a heavy or coloured one under `subtle`; one finding per kind | measured |
 | Motion | any animation under `none` (measured); more than three under `feedback` (uncertain) | as stated |
 | Avoid | a pattern the brief rejects shows on the page | uncertain, as pattern signals are |
 

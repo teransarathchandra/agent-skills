@@ -601,7 +601,7 @@ def anatomy_summary(m: Dict, accent: Optional[str] = None) -> Dict:
         "chromatic": sum(oklch(hex_to_rgb(c["colour"]))[1] >= 0.06 for c in clusters),
         "actions": fv.get("actions"),
         "media_share": fv.get("mediaShare"),
-        "shadows": len(m.get("shadows", [])),
+        "shadows": len(m.get("shadows", [])) + len(m.get("otherShadows", [])),
         "page_height": round(m["document"].get("height", vh) / vh, 1) if vh else None,
     }
     a = m.get("anatomy")
@@ -1053,18 +1053,22 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
                      v["selector"], key=k)
     if d.get("shadows") in ("none", "subtle"):
         stance = d["shadows"]
-        bad_shadows = []
-        for sh in m.get("shadows", []):
+        bad: Dict[str, List[str]] = {}  # kind -> selectors: box-shadow, drop-shadow (filter), text-shadow
+        every = [dict(sh, kind="box-shadow") for sh in m.get("shadows", [])] + list(m.get("otherShadows", []))
+        for sh in every:
             parts = _shadow_parts(sh)
             if stance == "none" and parts:
-                bad_shadows.append(sh["selector"])
+                bad.setdefault(sh["kind"], []).append(sh["selector"])
             elif stance == "subtle" and any(blur > 24 or abs(y) > 16 or (blur >= 12 and a >= 0.2 and oklch(hex_to_rgb(c))[1] >= 0.08)
                                             for _x, y, blur, c, a in parts):
-                bad_shadows.append(sh["selector"])
-        row("Shadows", stance, f"{len(bad_shadows)} element(s) outside the stance" if bad_shadows else "within", "off" if bad_shadows else "ok")
-        if bad_shadows:
-            what = "shadows" if stance == "none" else "heavy or coloured shadows"
-            find("shadow", "measured", f"{len(bad_shadows)} element(s) have {what}; the direction's shadow stance is {stance}", bad_shadows[0])
+                bad.setdefault(sh["kind"], []).append(sh["selector"])
+        total = sum(len(v) for v in bad.values())
+        row("Shadows", stance, ", ".join(f"{len(v)} {k}" for k, v in bad.items()) + " outside the stance" if bad else "within",
+            "off" if bad else "ok")
+        what = "shadows" if stance == "none" else "heavy or coloured shadows"
+        for kind, selectors in bad.items():
+            find("shadow", "measured", f"{len(selectors)} element(s) have {what} ({kind}); the direction's shadow stance is {stance}"
+                 + ("" if total == len(selectors) else f" ({total} in all)"), selectors[0], key=kind)
     if d.get("motion") in ("none", "feedback"):
         animated = m.get("animated", 0)
         limit = 0 if d["motion"] == "none" else 3

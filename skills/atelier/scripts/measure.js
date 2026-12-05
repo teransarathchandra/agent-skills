@@ -282,6 +282,26 @@
     return { colours: colours, count: names.size, unreadableSheets: unreadable, reducedMotionRule: reducedMotion };
   }
 
+  /** [hex, alpha] for each colour in a computed shadow list, in order. */
+  function shadowColours(value) {
+    return (value.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || []).map(function (c) { var v = rgba(c); return v ? [hex(v), v[3]] : null; });
+  }
+
+  /** The arguments of each drop-shadow() in a computed filter, e.g. "rgba(0, 0, 0, 0.3) 0px 4px 8px". */
+  function dropShadows(filter) {
+    var out = [], i = filter.indexOf("drop-shadow(");
+    while (i !== -1) {
+      var depth = 0, j = i + 12;
+      for (; j < filter.length; j++) {
+        if (filter[j] === "(") depth++;
+        else if (filter[j] === ")") { if (depth === 0) break; depth--; }
+      }
+      out.push(filter.slice(i + 12, j).trim());
+      i = filter.indexOf("drop-shadow(", j);
+    }
+    return out;
+  }
+
   var CONTROL = 'button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"], a[href]';
 
   /**
@@ -308,11 +328,17 @@
       var left = Math.max(r.left, 0), right = Math.min(r.right, vw);
       return bottom > top && right > left ? (bottom - top) * (right - left) : 0;
     }
-    /** Top-left corner radius in px; percentages resolve against the box, and 50% or more is a pill. */
-    function radiusOf(cs, r) {
-      var v = cs.borderTopLeftRadius || "0";
-      var px = /%$/.test(v.split(" ")[0]) ? parseFloat(v) / 100 * Math.min(r.width, r.height) : parseFloat(v) || 0;
-      return px > 0 && px >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : Math.round(px);
+    var CORNERS = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"];
+    /** Each corner's radius in px (percentages resolve against the box; 50% or more is a pill), as distinct keys. */
+    function radiiOf(cs, r) {
+      var keys = [];
+      CORNERS.forEach(function (prop) {
+        var v = cs[prop] || "0";
+        var px = /%$/.test(v.split(" ")[0]) ? parseFloat(v) / 100 * Math.min(r.width, r.height) : parseFloat(v) || 0;
+        var k = px > 0 && px >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : String(Math.round(px));
+        if (keys.indexOf(k) === -1) keys.push(k);
+      });
+      return keys;
     }
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
@@ -336,11 +362,12 @@
       }
       var bw = parseFloat(cs.borderTopWidth) || 0, bc = rgba(cs.borderTopColor);
       var bordered = bw > 0 && cs.borderTopStyle !== "none" && bc && bc[3] >= 0.5;
-      var shadowed = cs.boxShadow && cs.boxShadow !== "none";
+      var shadowed = (cs.boxShadow && cs.boxShadow !== "none") || /drop-shadow\(/.test(cs.filter || "");
       if ((painted || bordered || shadowed) && Math.min(r.width, r.height) >= 8) {
-        var rk = String(radiusOf(cs, r));
-        if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el) };
-        out.radii[rk].count++;
+        radiiOf(cs, r).forEach(function (rk) {
+          if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el) };
+          out.radii[rk].count++;
+        });
       }
       // Vertical gaps between stacked, in-flow siblings: the spacing rhythm.
       if (el.children.length >= 2 && pairs < 3000 && cs.display !== "inline") {
@@ -362,7 +389,7 @@
         var padX = parseFloat(cs.paddingLeft) || 0;
         var styled = el.tagName !== "A" || ((painted || bordered) && padX >= 6);
         if (styled) {
-          var sig = [painted ? own : "none", hex(rgba(cs.color) || [0, 0, 0, 1]), radiusOf(cs, r),
+          var sig = [painted ? own : "none", hex(rgba(cs.color) || [0, 0, 0, 1]), radiiOf(cs, r).join(" "),
             bordered ? Math.round(bw) + " " + hex(bc) : "no border", parseFloat(cs.fontSize), cs.fontWeight,
             Math.round(r.height / 4) * 4, cs.textTransform].join("|");
           if (!out.controls[sig]) out.controls[sig] = { count: 0, selector: selectorOf(el), text: sample(el.textContent || el.value || "") };
@@ -414,7 +441,7 @@
         height: docEl.scrollHeight,
         iframes: document.querySelectorAll("iframe").length,
       },
-      text: [], unmeasurable: [], placeholders: [], fills: [], borders: [], shadows: [],
+      text: [], unmeasurable: [], placeholders: [], fills: [], borders: [], shadows: [], otherShadows: [],
       gradients: [], glass: 0, animated: 0, uppercaseTracked: 0, textElements: 0,
       longMeasure: [], hiddenText: [], targets: [], names: [], images: [],
       cardRows: [], nestedCards: 0, headings: [], overflow: null, fonts: {}, clipped: [], overlays: [],
@@ -517,7 +544,19 @@
         borderMap[bkk].length += r.width;
       }
       if (cs.boxShadow && cs.boxShadow !== "none" && result.shadows.length < 200) {
-        result.shadows.push({ selector: selectorOf(el), value: cs.boxShadow, normalized: (cs.boxShadow.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || []).map(function (c) { var v = rgba(c); return v ? [hex(v), v[3]] : null; }) });
+        result.shadows.push({ selector: selectorOf(el), value: cs.boxShadow, normalized: shadowColours(cs.boxShadow) });
+      }
+      // Shadows painted another way: drop-shadow() filters, and text-shadow where it is declared (not inherited).
+      if (result.otherShadows.length < 200) {
+        var drops = dropShadows(cs.filter || "");
+        if (drops.length) {
+          var dv = drops.join(", ");
+          result.otherShadows.push({ kind: "drop-shadow", selector: selectorOf(el), value: dv, normalized: shadowColours(dv) });
+        }
+        var ts = cs.textShadow;
+        if (ts && ts !== "none" && !(el.parentElement && getComputedStyle(el.parentElement).textShadow === ts)) {
+          result.otherShadows.push({ kind: "text-shadow", selector: selectorOf(el), value: ts, normalized: shadowColours(ts) });
+        }
       }
       if (/gradient\(/.test(cs.backgroundImage) && area > 0) {
         var stops = cs.backgroundImage.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || [];

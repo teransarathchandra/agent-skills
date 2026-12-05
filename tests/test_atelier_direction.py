@@ -176,12 +176,21 @@ class Conformance(unittest.TestCase):
                       animated=2)
         found = rules(conform(m))
         for key in ("direction|type-scale|fonts", "direction|spacing|layout", "direction|radius|12", "direction|radius|pill",
-                    "direction|shadow|div.card", "direction|motion|animations"):
+                    "direction|shadow|box-shadow", "direction|motion|animations"):
             self.assertIn(key, found)
         lenient = dict(picked(), radii=[0, 12, "pill"], shadows="any", motion="expressive")
         self.assertFalse({k for k in rules(conform(m, lenient)) if k.split("|")[1] in ("radius", "shadow", "motion")})
         subtle = dict(picked(), shadows="subtle")
-        self.assertIn("direction|shadow|div.card", rules(conform(m, subtle)), "a 30px blur is not subtle")
+        self.assertIn("direction|shadow|box-shadow", rules(conform(m, subtle)), "a 30px blur is not subtle")
+
+    def test_drop_and_text_shadows_count_against_the_stance(self):
+        other = [{"kind": "drop-shadow", "selector": "img.logo", "value": "rgba(0, 0, 0, 0.5) 0px 20px 40px", "normalized": [["#000000", 0.5]]},
+                 {"kind": "text-shadow", "selector": "h1", "value": "rgb(0, 0, 0) 1px 1px 2px", "normalized": [["#000000", 1]]}]
+        found = rules(conform(self.page(otherShadows=other)))
+        self.assertEqual({k for k in found if "shadow" in k}, {"direction|shadow|drop-shadow", "direction|shadow|text-shadow"})
+        subtle = {k for k in rules(conform(self.page(otherShadows=other), dict(picked(), shadows="subtle"))) if "shadow" in k}
+        self.assertEqual(subtle, {"direction|shadow|drop-shadow"}, "a 2px text shadow is subtle; a 40px drop shadow is not")
+        self.assertEqual(at.anatomy_summary(self.page(otherShadows=other))["shadows"], 2)
 
     def test_avoid_and_embrace_partition_the_questions(self):
         qs = [("Repetitive three-column cards", "1 row"), ("Tracked uppercase micro-labels", "5"), ("Decorative glow", "2")]
@@ -384,6 +393,16 @@ class DirectionEndToEnd(unittest.TestCase):
         self.assertNotIn("50", a["radii"])
         accent = a["viewportFills"]["#b4441c"]
         self.assertEqual(accent, 1000 * 400 - 500 * 200 - 120 * 120, "a nested fill is taken out of the fill it covers")
+
+    def test_every_corner_and_every_shadow_channel_is_measured(self):
+        m = self.measure_html('<div style="background:#eeeeee;width:200px;height:100px;border-radius:0 8px 8px 0">a</div>'
+                              '<h1 style="text-shadow:0 2px 6px rgba(0,0,0,.4)">Title <span>inherits</span></h1>'
+                              '<div style="width:60px;height:60px;background:#cccccc;filter:drop-shadow(0 4px 8px rgba(0,0,0,.3)) blur(0px)"></div>')
+        self.assertIn("8", m["anatomy"]["radii"], "an asymmetric radius is not hidden behind a square top-left corner")
+        kinds = sorted((s["kind"], s["selector"].split(" > ")[-1]) for s in m["otherShadows"])
+        self.assertEqual(kinds, [("drop-shadow", "div"), ("text-shadow", "h1")], "text-shadow is reported where declared, not per inheriting child")
+        drop = next(s for s in m["otherShadows"] if s["kind"] == "drop-shadow")
+        self.assertEqual(at._shadow_parts(drop)[0][1:3], (4.0, 8.0))
 
     def test_an_anatomy_failure_keeps_the_other_checks(self):
         # Break only the anatomy pass (the one caller of matches), and only during the call: Playwright uses it too.
