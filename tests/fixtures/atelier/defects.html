@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fixture with planted defects</title>
+<style>
+  :root { --bg: #ffffff; --ink: #1d1d1f; --accent: #6d28d9; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui, sans-serif; }
+  .hero { background: linear-gradient(135deg, #6d28d9, #2563eb); color: #fff; padding: 96px 24px; text-align: center; }
+  .hero h1 { font-size: 64px; margin: 0; }
+  .faint { color: oklch(82% 0.02 90); }
+  .wide { width: 620px; height: 20px; background: var(--accent); }
+  .icons button { width: 16px; height: 16px; padding: 0; border: 0; background: var(--accent); margin: 0 2px 0 0; }
+  .odd { background: #ff00aa; color: #fff; padding: 8px; }
+  a.nofocus:focus, a.nofocus:focus-visible { outline: none; }
+  input::placeholder { color: #c8c8c8; }
+  .clip { display: inline-block; width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .cards { display: flex; gap: 16px; padding: 24px; }
+  .cards > div { flex: 1; border: 1px solid #ddd; border-radius: 12px; padding: 16px; min-width: 120px; }
+</style>
+</head>
+<body>
+  <section class="hero"><h1>Unlock your workflow</h1><p>Seamless everything.</p></section>
+  <main style="padding: 24px">
+    <p class="faint">This low-contrast paragraph is coloured with oklch and must be measured.</p>
+    <div class="wide"></div>
+    <div class="icons"><button aria-label="One"></button><button aria-label="Two"></button></div>
+    <p class="odd">An off-token colour</p>
+    <p><a class="nofocus" href="#x">A link with no focus indicator</a></p>
+    <button><svg width="20" height="20" viewBox="0 0 20 20"><rect width="20" height="20"/></svg></button>
+    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40'/%3E%3C/svg%3E" width="40" height="40">
+    <p><input placeholder="Search shipments" aria-label="Search"></p>
+    <p><span class="clip">A label far too long for its box</span></p>
+    <h3>Skipped a level</h3>
+    <div class="cards"><div><h4>One</h4></div><div><h4>Two</h4></div><div><h4>Three</h4></div></div>
+  </main>
+</body>
+</html>
