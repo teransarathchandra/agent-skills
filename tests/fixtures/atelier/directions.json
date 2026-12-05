@@ -1,0 +1,33 @@
+[
+  {
+    "name": "Night ledger",
+    "concept": "A harbour-master's ledger: ruled lines, one rust stamp, nothing decorative.",
+    "display": "Georgia",
+    "body": "Verdana",
+    "ground": "#f4f1ea",
+    "ink": "#1d1f1c",
+    "muted": "#555a52",
+    "accent": "#b4441c",
+    "on_accent": "#ffffff",
+    "colours": {"rule": "--rule"},
+    "accent_budget": 0.05,
+    "type_sizes_max": 4,
+    "spacing_base": 8,
+    "radii": [0, 4],
+    "shadows": "none",
+    "motion": "none",
+    "avoid": ["violet-accent", "equal-cards", "gradient"],
+    "embrace": ["tracked-labels", "Warm paper with one earthy accent"],
+    "picked": true
+  },
+  {
+    "name": "Tide table",
+    "concept": "Numerals as the main material.",
+    "display": "Courier New",
+    "body": "Verdana",
+    "ground": "#ffffff",
+    "ink": "#111111",
+    "accent": "#00507a",
+    "recommended": true
+  }
+]

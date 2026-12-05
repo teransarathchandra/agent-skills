@@ -23,14 +23,14 @@ Spawn a fresh, read-only subagent with no access to the build conversation. Use 
 
 - the capture file paths, and the pass's `evidence.md`;
 - a sheet of the build beside each reference capture (evidence.md, "Comparison sheets");
-- the Direction Brief (concept, references, personality and avoid list, signature, rationale);
+- the Direction Brief (concept, references, personality and avoid list, signature, rationale) and the path of `review/directions.json`;
 - the paths of this file, [patterns.md](patterns.md) and [evidence.md](evidence.md);
 - the product summary, and the surface type;
 - the reference captures from direction.md, if any.
 
 With reference captures, the reviewer's first question is comparative: "Put the build next to each reference. What specifically makes the build look less finished, less specific or more generic?" Rank those gaps above rubric findings. A build that only passes the rubric but loses clearly to its references has not passed.
 
-With evidence.md, its measured rows are facts the reviewer cites, not re-judges from pixels; uncertain rows are leads to confirm in the captures; pattern questions are checked against the brief.
+With evidence.md, its measured rows are facts the reviewer cites, not re-judges from pixels; uncertain rows are leads to confirm in the captures; pattern questions are checked against the brief. Its "Direction conformance" table says where the build left its own direction, measured; the reviewer judges whether the build or the contract should give way. Its "Against the references" table gives the comparative question numbers (the build's eleven type sizes beside the references' five); a note there is a lead to look at in the sheet, not a defect by itself.
 
 Instruct it: review only from these inputs; edit nothing; open every image; return the findings ordered by impact, each with the evidence (which capture, where), why it matters for this product, and a concrete fix. It must also answer the rubric below in a line or two per heading, and name the strongest thing in the design so fixes do not erode it.
 

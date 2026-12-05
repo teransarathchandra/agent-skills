@@ -27,7 +27,7 @@ Two or three, from anywhere: products, publications, buildings, packaging, signa
 
 References are lenses, not templates. Never recreate a specific site's layout, art or branding.
 
-**Reference captures are mandatory.** Besides any non-web references, name at least two live websites or products that are genuinely excellent in this category (not merely similar), and capture each one's first viewport and one representative section at 1440 into `review/references/<name>-<n>.png`. Open each capture to confirm it loaded (cookie walls and blank pages do not count; pick another site). List the files in the brief. These reference captures are the quality bar for the critique: the finished page goes side by side with them. The only exception is a run with no browser or no web access; then write "Reference captures: not possible (reason)" in the brief and the report.
+**Reference captures are mandatory.** Besides any non-web references, name at least two live websites or products that are genuinely excellent in this category (not merely similar), and capture each one at 1440 with `atelier.py capture … --out review/references/<name>` ([evidence.md](evidence.md#measuring-the-references)), which gives its screenshot and its measured anatomy. Open each capture to confirm it loaded (cookie walls and blank pages do not count; pick another site). List the folders in the brief. These reference captures are the quality bar for the critique: the finished page goes side by side with them. The only exception is a run with no browser or no web access; then write "Reference captures: not possible (reason)" in the brief and the report.
 
 ### C. Personality
 
@@ -47,7 +47,7 @@ Why this direction suits this product, audience and brand. Tie every major choic
 
 ### Implementation consequences
 
-Close the brief with the decisions it implies, as a short list: type families and roles, palette character, grid and density, surface and shape language, imagery source, motion stance. This list is the bridge to the system step.
+Close the brief with the decisions it implies, as a short list: type families and roles, palette character, grid and density, surface and shape language, imagery source, motion stance. This list is the bridge to the system step. The measurable part of it (faces, colours, accent budget, type sizes, spacing base, radii, shadows, motion, avoid and embrace lists) also goes into the direction's entry in `review/directions.json`, the contract the build is checked against ([contract.md](contract.md)).
 
 ## Three directions
 
@@ -79,3 +79,4 @@ When product.md says preserve, write the brief as a description of the existing 
 - Is the signature from the product, or bolted on?
 - Does the avoid list name the defaults this category usually falls into?
 - If the ledger is kept, did `ledger check` call the palette or faces close to another project, and does the brief justify that from this product's world?
+- Does the picked entry in `review/directions.json` carry the brief's stances, with every rejected pattern in its avoid list?

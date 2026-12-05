@@ -8,7 +8,9 @@ Python 3.9+, standard library only. Playwright is needed only for commands that 
     python scripts/atelier.py report <measure-1440.json> [...] --out review/pass1   # JSON saved by another browser tool
     python scripts/atelier.py ledger check --project NAME (--evidence FILE | --ground HEX --ink HEX [--accent HEX] [--display F] [--body F])
     python scripts/atelier.py ledger add --project NAME --evidence FILE [--init]
+    python scripts/atelier.py capture <url> --out review/pass2 --direction review/directions.json --references review/references/*/evidence.json
     python scripts/atelier.py contrast "#141714" "#ff7a29" ["#6b726b" "#ffffff" ...]
+    python scripts/atelier.py vision ok=#30a46c danger=#e5484d [...]
     python scripts/atelier.py board directions.json --out review/directions
     python scripts/atelier.py sheet a.png b.png --labels "Build,Reference" --out review/compare.png [--crop 900]
 
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import difflib
 import html
 import json
 import math
@@ -110,6 +113,118 @@ def oklch_text(hex_value: str) -> str:
     return f"oklch({L * 100:.0f}% {C:.3f} {H:.0f})"
 
 
+def _enc(v: float) -> float:
+    """Linear light 0-1 -> sRGB 0-255 (clamped)."""
+    v = min(1.0, max(0.0, v))
+    return 255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)
+
+
+def oklab_to_linear(L: float, a: float, b: float) -> Tuple[float, float, float]:
+    """OKLab -> linear sRGB; components fall outside 0-1 when the colour is out of gamut."""
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b
+    l, m, s = l_ ** 3, m_ ** 3, s_ ** 3
+    return (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+
+
+def oklch_to_hex(L: float, C: float, H: float) -> str:
+    """The sRGB colour at this lightness and hue; chroma is reduced only as far as the gamut requires."""
+    h = math.radians(H)
+
+    def lin(c: float) -> Tuple[float, float, float]:
+        return oklab_to_linear(L, c * math.cos(h), c * math.sin(h))
+
+    def fits(v: Sequence[float]) -> bool:
+        return all(-1e-4 <= x <= 1 + 1e-4 for x in v)
+
+    if not fits(lin(C)):
+        lo, hi = 0.0, C
+        for _ in range(24):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if fits(lin(mid)) else (lo, mid)
+        C = lo
+    return rgb_to_hex([_enc(x) for x in lin(C)])
+
+
+def nearest_passing(fg: str, bg: str, need: float) -> Optional[Tuple[str, float]]:
+    """The colour closest to fg in lightness (hue and chroma kept where the gamut allows) that meets `need` on bg."""
+    L, C, H = oklch(hex_to_rgb(fg))
+    bg_rgb = hex_to_rgb(bg)
+    best: Optional[Tuple[str, float, int]] = None
+    for direction in (-1, 1):
+        for step in range(1, 1001):
+            if best and step >= best[2]:
+                break
+            lightness = L + direction * step / 1000
+            if not 0 <= lightness <= 1:
+                break
+            cand = oklch_to_hex(lightness, C, H)
+            ratio = contrast_ratio(hex_to_rgb(cand), bg_rgb)
+            if ratio >= need:
+                best = (cand, ratio, step)
+                break
+    return (best[0], best[1]) if best else None
+
+
+def contrast_fix(fg: str, bg: str, need: float, tokens: Optional[Dict[str, Sequence[int]]] = None) -> str:
+    """'nearest passing #5c635c (4.53:1); or token --ink-2 #3d423d (8.1:1)'; empty when nothing passes."""
+    parts = []
+    near = nearest_passing(fg, bg, need)
+    if near:
+        parts.append(f"nearest passing {near[0]} ({near[1]}:1)")
+    bg_rgb, fg_rgb = hex_to_rgb(bg), hex_to_rgb(fg)
+    _, fa, fb = rgb_to_oklab(fg_rgb)
+
+    def same_family(rgb: Sequence[int]) -> bool:  # same hue and colourfulness, any lightness
+        _, ta, tb = rgb_to_oklab(rgb)
+        return math.hypot(ta - fa, tb - fb) <= 0.05
+
+    passing = [(n, tuple(v[:3])) for n, v in (tokens or {}).items()
+               if contrast_ratio(tuple(v[:3]), bg_rgb) >= need and same_family(tuple(v[:3]))]
+    if passing:
+        name, rgb = min(passing, key=lambda t: delta_e(t[1], fg_rgb))
+        parts.append(f"or token {name} {rgb_to_hex(rgb)} ({contrast_ratio(rgb, bg_rgb)}:1)")
+    return "; ".join(parts)
+
+
+# Machado, Oliveira and Fernandes (2009), severity 1.0, applied in linear sRGB.
+CVD_MATRICES = {
+    "protanopia": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216), (-0.003882, -0.048116, 1.051998)),
+    "deuteranopia": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413), (-0.011820, 0.042940, 0.968881)),
+    "tritanopia": ((1.255528, -0.076749, -0.178779), (-0.078411, 0.930809, 0.147602), (0.004733, 0.691367, 0.303900)),
+}
+
+
+def simulate_cvd(rgb: Sequence[int], kind: str) -> RGB:
+    lin = [_lin(c) for c in rgb[:3]]
+    m = CVD_MATRICES[kind]
+    r, g, b = (int(round(_enc(sum(m[i][j] * lin[j] for j in range(3))))) for i in range(3))
+    return r, g, b
+
+
+def vision_collisions(colours: Sequence[Tuple[str, str]], distinct: float = 0.10, collide: float = 0.04) -> List[Dict]:
+    """Pairs that are clearly different with typical vision but nearly the same under a simulated dichromacy.
+
+    `colours` is [(hex, label)]. Each pair is reported once, with the deficiency that brings it closest.
+    """
+    out = []
+    for i, (a, la) in enumerate(colours):
+        ra = hex_to_rgb(a)
+        for b, lb in colours[i + 1:]:
+            rb = hex_to_rgb(b)
+            normal = delta_e(ra, rb)
+            if normal < distinct:
+                continue
+            kind, sim = min(((k, delta_e(simulate_cvd(ra, k), simulate_cvd(rb, k))) for k in CVD_MATRICES), key=lambda ks: ks[1])
+            if sim < collide:
+                out.append({"a": a, "a_label": la, "b": b, "b_label": lb, "kind": kind,
+                            "normal": round(normal, 3), "simulated": round(sim, 3)})
+    return out
+
+
 def cluster_colours(weighted: Iterable[Tuple[str, float]], threshold: float = 0.03) -> List[Dict]:
     """Merge perceptually near colours; heaviest first. Each cluster keeps its heaviest member as the name."""
     clusters: List[Dict] = []
@@ -197,15 +312,19 @@ def analyse_viewport(m: Dict, width: int, prefix: str = "") -> List[Dict]:
     """Turn one atelierMeasure() result into findings. Only facts with a clear threshold become 'measured'."""
     f: List[Dict] = []
     tag = prefix
+    tokens = (m.get("tokens") or {}).get("colours") or {}
     for g in ([] if prefix else m.get("text", [])):
         if g["ratio"] < g["required"]:
+            fix = contrast_fix(g["fg"], g["bg"], g["required"], tokens)
             f.append(_finding(tag + "contrast", "measured", width,
-                              f"{g['ratio']}:1 (needs {g['required']}:1) {g['fg']} on {g['bg']}, {g['size']:g}px/{g['weight']}, {g['count']} element(s), \"{g['text']}\"",
+                              f"{g['ratio']}:1 (needs {g['required']}:1) {g['fg']} on {g['bg']}, {g['size']:g}px/{g['weight']}, {g['count']} element(s), \"{g['text']}\""
+                              + (f"; fix: {fix}" if fix else ""),
                               g["selector"], key=f"{tag}contrast|{g['fg']}|{g['bg']}|{g['large']}"))
     for p in ([] if prefix else m.get("placeholders", [])):
         if p["ratio"] < p["required"]:
+            fix = contrast_fix(p["fg"], p["bg"], 4.5, tokens)
             f.append(_finding(tag + "placeholder-contrast", "measured", width,
-                              f"{p['ratio']}:1 (needs 4.5:1) {p['fg']} on {p['bg']}", p["selector"],
+                              f"{p['ratio']}:1 (needs 4.5:1) {p['fg']} on {p['bg']}" + (f"; fix: {fix}" if fix else ""), p["selector"],
                               key=f"{tag}placeholder|{p['selector']}"))
     ov = m.get("overflow")
     if ov:
@@ -421,13 +540,578 @@ def pattern_questions(m: Dict, fp: Dict) -> List[Tuple[str, str]]:
     return q
 
 
+# Short ids for the pattern questions above, used by a direction's avoid and embrace lists.
+PATTERN_IDS = {
+    "gradient": "Overused gradient backgrounds",
+    "violet-accent": "Generic purple or blue accent",
+    "warm-paper": "Warm paper with one earthy accent",
+    "tracked-labels": "Tracked uppercase micro-labels",
+    "default-fonts": "Default font combinations",
+    "centred-hero": "Oversized centred hero",
+    "equal-cards": "Repetitive three-column cards",
+    "nested-cards": "Excessive rounded cards",
+    "glass": "Unnecessary glassmorphism",
+    "glow": "Decorative glow",
+    "animation": "Unnecessary animations",
+}
+
+
+# --------------------------------------------------------------------------- anatomy and the reference benchmark
+
+def _median(values: Sequence[float]) -> Optional[float]:
+    vals = sorted(values)
+    if not vals:
+        return None
+    mid = len(vals) // 2
+    return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
+
+
+def _share(fills: Dict[str, float], colour: Optional[str], area: float, tolerance: float = 0.04) -> Optional[float]:
+    if not colour:
+        return None
+    rgb = hex_to_rgb(colour)
+    return round(sum(a for c, a in fills.items() if delta_e(hex_to_rgb(c), rgb) <= tolerance) / area, 3)
+
+
+def anatomy_summary(m: Dict, accent: Optional[str] = None) -> Dict:
+    """Inventory of one viewport's measurement: counts, ratios and shares, never a score.
+
+    `accent` is the declared accent when a direction names one; otherwise the detected accent is used.
+    Keys missing from an older or partial measurement are None ("not measured")."""
+    vw, vh = m["viewport"]["width"], m["viewport"]["height"]
+    area = float(vw * vh) or 1.0
+    sizes: Dict[float, int] = {}
+    families: Dict[str, int] = {}
+    for key, chars in (m.get("fonts") or {}).items():
+        family, size, _weight = key.rsplit("|", 2)
+        sizes[float(size)] = sizes.get(float(size), 0) + chars
+        families[face_key(family)] = families.get(face_key(family), 0) + chars
+    ordered = sorted(sizes)
+    steps = [b / a for a, b in zip(ordered, ordered[1:]) if a > 0]
+    body = max(sizes, key=sizes.get) if sizes else None
+    fp = fingerprint(m)
+    clusters = [c for c in cluster_colours([(f["colour"], f["area"]) for f in m.get("fills", [])]) if c["share"] >= 0.01]
+    fv = m.get("firstViewport") or {}
+    s: Dict[str, Optional[float]] = {
+        "type_sizes": len(sizes),
+        "faces": len(families),
+        "scale_step": round(_median(steps), 2) if steps else None,
+        "display_ratio": round(max(sizes) / body, 2) if body else None,
+        "colours": len(clusters),
+        "chromatic": sum(oklch(hex_to_rgb(c["colour"]))[1] >= 0.06 for c in clusters),
+        "actions": fv.get("actions"),
+        "media_share": fv.get("mediaShare"),
+        "shadows": len(m.get("shadows", [])) + len(m.get("otherShadows", [])),
+        "page_height": round(m["document"].get("height", vh) / vh, 1) if vh else None,
+    }
+    a = m.get("anatomy")
+    for k in ("accent_share", "text_density", "elements", "controls", "radii", "gap_values", "gaps_on_4", "line_length"):
+        s[k] = None
+    if a:
+        gaps = {int(g): n for g, n in (a.get("gaps") or {}).items()}
+        total = sum(gaps.values())
+        lines = _median(a.get("lines") or [])
+        s.update({
+            "accent_share": _share(a.get("viewportFills") or {}, accent or fp.get("accent"), area),
+            "text_density": round(a.get("textArea", 0) / area, 3),
+            "elements": a.get("elements"),
+            "controls": len(a.get("controls") or {}),
+            "radii": len([k for k in (a.get("radii") or {}) if k != "0"]),
+            "gap_values": len(gaps),
+            "gaps_on_4": round(sum(n for g, n in gaps.items() if _on_scale(g, 4)) / total, 2) if total else None,
+            "line_length": round(lines) if lines else None,
+        })
+    return s
+
+
+def _on_scale(gap: float, base: int) -> bool:
+    """Gaps are whole pixels (rounded in the page), so on the scale means an exact multiple."""
+    return abs(gap - base * round(gap / base)) < 0.5
+
+
+# (key, label, kind): kind decides formatting and how far outside the references' range counts as outside.
+BENCHMARK_ROWS = [
+    ("type_sizes", "Type sizes", "count"),
+    ("faces", "Font families", "count"),
+    ("scale_step", "Median step between sizes", "ratio"),
+    ("display_ratio", "Largest size / body size", "ratio"),
+    ("colours", "Painted colours (1% of area or more)", "count"),
+    ("chromatic", "  of which chromatic", "count"),
+    ("accent_share", "Accent share of the first viewport", "share"),
+    ("text_density", "Text coverage of the first viewport", "share"),
+    ("elements", "Text blocks and media in the first viewport", "count"),
+    ("actions", "Links and buttons in the first viewport", "count"),
+    ("media_share", "Largest image in the first viewport", "share"),
+    ("controls", "Distinct button styles", "count"),
+    ("radii", "Distinct rounded corner radii", "count"),
+    ("shadows", "Elements with a shadow", "count"),
+    ("gap_values", "Distinct vertical gaps", "count"),
+    ("gaps_on_4", "Vertical gaps on a 4px grid", "share"),
+    ("line_length", "Median line length (characters)", "count"),
+    ("page_height", "Page height (viewports)", "ratio"),
+]
+
+
+def _fmt(value: Optional[float], kind: str) -> str:
+    if value is None:
+        return "n/m"
+    if kind == "share":
+        return f"{value * 100:.0f}%"
+    if kind == "ratio":
+        return f"{value:g}"
+    return f"{value:g}"
+
+
+def benchmark(build: Dict, references: Sequence[Tuple[str, Dict]]) -> List[Dict]:
+    """The build's anatomy beside each reference's, with where the build sits outside their range."""
+    rows = []
+    for key, label, kind in BENCHMARK_ROWS:
+        value = build.get(key)
+        refs = [r.get(key) for _, r in references]
+        known = [r for r in refs if r is not None]
+        note = ""
+        if value is not None and known:
+            lo, hi = min(known), max(known)
+            margin = {"count": max(1.0, 0.2 * hi), "ratio": 0.1 * hi, "share": max(0.02, 0.2 * hi)}[kind]
+            if value > hi + margin:
+                note = f"above the references ({_fmt(lo, kind)}-{_fmt(hi, kind)})"
+            elif value < lo - margin:
+                note = f"below the references ({_fmt(lo, kind)}-{_fmt(hi, kind)})"
+        rows.append({"key": key, "label": label, "build": _fmt(value, kind), "refs": [_fmt(r, kind) for r in refs], "note": note})
+    return rows
+
+
+def load_references(paths: Sequence[str]) -> List[Tuple[str, Dict, int]]:
+    """[(label, anatomy summary, width)] from reference captures' evidence.json files."""
+    out = []
+    for p in paths:
+        path = Path(p)
+        if not path.is_file() and any(ch in p for ch in "*?["):
+            # bash passes an unmatched glob through literally: no reference captures yet, not an error.
+            print(f"note: --references {p} matched no files; comparing without references", file=sys.stderr)
+            continue
+        if not path.is_file():
+            sys.exit(f"--references: no such file: {p}")
+        try:
+            ev = json.loads(path.read_text(encoding="utf-8"))
+            width = ev["widths"][0]
+            out.append((path.parent.name or path.stem, anatomy_summary(ev["viewports"][str(width)]), width))
+        except (KeyError, IndexError, ValueError, TypeError) as exc:
+            sys.exit(f"--references: {p} is not an atelier evidence.json ({exc})")
+    return out
+
+
+def page_colours(m: Dict, limit: int = 12) -> List[Tuple[str, str]]:
+    """Chromatic colours the page actually uses for fills, text and borders, heaviest first, near-duplicates merged."""
+    found: List[Tuple[str, str]] = []
+    for f in sorted(m.get("fills", []), key=lambda f: -f["area"]):
+        if f["area"] >= 400:
+            found.append((f["colour"], f"fill at {f['selector']}"))
+    for g in sorted(m.get("text", []), key=lambda g: -g["chars"]):
+        if g["chars"] >= 8:
+            found.append((g["fg"], f"text at {g['selector']}"))
+    for b in sorted(m.get("borders", []), key=lambda b: -b["length"]):
+        if b["length"] >= 40:
+            found.append((b["colour"], f"border at {b['selector']}"))
+    out: List[Tuple[str, str]] = []
+    for colour, label in found:
+        rgb = hex_to_rgb(colour)
+        if oklch(rgb)[1] < 0.06 or any(delta_e(rgb, hex_to_rgb(c)) <= 0.03 for c, _ in out):
+            continue
+        out.append((colour, label))
+    return out[:limit]
+
+
+def vision_findings(m: Dict, width: int) -> List[Dict]:
+    out = []
+    for c in vision_collisions(page_colours(m)):
+        out.append(_finding("colour-vision", "uncertain", width,
+                            f"{c['a']} ({c['a_label']}) and {c['b']} ({c['b_label']}) differ by dE {c['normal']} but only {c['simulated']} "
+                            f"under simulated {c['kind']}: if they tell things apart, add a second cue (label, icon, shape)",
+                            "palette", key=f"colour-vision|{c['a']}|{c['b']}"))
+    return out
+
+
+# --------------------------------------------------------------------------- the direction contract
+
+DIRECTION_ROLES = ("ground", "ink", "muted", "accent", "on_accent")
+DIRECTION_KEYS = set(DIRECTION_ROLES) | {
+    "name", "concept", "display", "body", "mono", "extra_faces", "colours", "accent_budget", "type_sizes_max",
+    "spacing_base", "radii", "shadows", "motion", "avoid", "embrace", "picked", "recommended", "sketch", "sample",
+    "action", "references", "notes",
+}
+SHADOW_STANCES = ("none", "subtle", "any")
+MOTION_STANCES = ("none", "feedback", "expressive")
+
+
+def _is_hex(value) -> bool:
+    try:
+        hex_to_rgb(value)
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def face_key(name: str) -> str:
+    """Comparable family name: next/font's '__Inter_Fallback_d65c78' and Fontsource's 'Inter Variable' are both 'inter'."""
+    n = name.strip().strip("'\"").lower()
+    n = re.sub(r"^__", "", n)
+    n = re.sub(r"_[0-9a-f]{5,8}$", "", n)
+    n = re.sub(r"_fallback$", "", n)
+    n = re.sub(r"\s+variable$", "", n.replace("_", " "))
+    return n.strip()
+
+
+def unknown_keys(d: Dict) -> Tuple[List[str], List[str]]:
+    """(likely typos of a known key, other keys the checks ignore). Only typos are errors, so a board file
+    that also records a direction's 'risks' or 'layout' still works."""
+    typos, ignored = [], []
+    for k in d:
+        if k in DIRECTION_KEYS:
+            continue
+        close = difflib.get_close_matches(k, sorted(DIRECTION_KEYS), n=1, cutoff=0.8)
+        if close:
+            typos.append(f"unknown key {k!r} (did you mean {close[0]!r}?)")
+        else:
+            ignored.append(k)
+    return typos, ignored
+
+
+def _pattern_id(value: str) -> Optional[str]:
+    v = str(value).strip().lower()
+    if v in PATTERN_IDS:
+        return v
+    return next((k for k, name in PATTERN_IDS.items() if name.lower() == v), None)
+
+
+def validate_direction(d: Dict) -> List[str]:
+    """Every problem with one direction, so a typo can never silently switch a check off."""
+    if not isinstance(d, dict):
+        return ["a direction must be a JSON object"]
+    label = d.get("name") or "direction"
+    errs = [f"{label}: {t}" for t in unknown_keys(d)[0]]
+    for k in ("name", "ground", "ink"):
+        if not d.get(k):
+            errs.append(f"{label}: {k!r} is required")
+    for k in DIRECTION_ROLES:
+        if d.get(k) and not _is_hex(d[k]):
+            errs.append(f"{label}: {k} must be a hex colour such as #1b1b1b, got {d[k]!r}")
+    for k in ("display", "body", "mono"):
+        if k in d and not isinstance(d[k], str):
+            errs.append(f"{label}: {k} must be a font family name")
+    if "extra_faces" in d and not (isinstance(d["extra_faces"], list) and all(isinstance(f, str) for f in d["extra_faces"])):
+        errs.append(f"{label}: extra_faces must be a list of font family names")
+    colours = d.get("colours", {})
+    if not isinstance(colours, dict):
+        errs.append(f"{label}: colours must be an object of role: colour")
+    else:
+        for role, v in colours.items():
+            if not (_is_hex(v) or (isinstance(v, str) and v.startswith("--") and len(v) > 2)):
+                errs.append(f"{label}: colours.{role} must be hex or a custom property name such as --status-ok, got {v!r}")
+    if "accent_budget" in d:
+        b = d["accent_budget"]
+        if isinstance(b, bool) or not isinstance(b, (int, float)) or not 0 < b <= 1:
+            errs.append(f"{label}: accent_budget is a share of the first viewport between 0 and 1, such as 0.08")
+        elif not d.get("accent"):
+            errs.append(f"{label}: accent_budget needs an accent colour")
+    for k, lo, hi in (("type_sizes_max", 1, 40), ("spacing_base", 2, 32)):
+        if k in d and (isinstance(d[k], bool) or not isinstance(d[k], int) or not lo <= d[k] <= hi):
+            errs.append(f"{label}: {k} must be a whole number from {lo} to {hi}")
+    if "radii" in d:
+        r = d["radii"]
+        if not isinstance(r, list) or not r or not all(v == "pill" or (isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0) for v in r):
+            errs.append(f"{label}: radii must be a list of pixel values and/or \"pill\", such as [0, 4, \"pill\"]")
+    if "shadows" in d and d["shadows"] not in SHADOW_STANCES:
+        errs.append(f"{label}: shadows must be one of {', '.join(SHADOW_STANCES)}")
+    if "motion" in d and d["motion"] not in MOTION_STANCES:
+        errs.append(f"{label}: motion must be one of {', '.join(MOTION_STANCES)}")
+    lists = {}
+    for k in ("avoid", "embrace"):
+        v = d.get(k, [])
+        if not isinstance(v, list):
+            errs.append(f"{label}: {k} must be a list of pattern ids")
+            continue
+        ids = []
+        for p in v:
+            pid = _pattern_id(p)
+            if pid is None:
+                errs.append(f"{label}: {k} names unknown pattern {p!r} (known: {', '.join(PATTERN_IDS)})")
+            else:
+                ids.append(pid)
+        lists[k] = set(ids)
+    both = lists.get("avoid", set()) & lists.get("embrace", set())
+    if both:
+        errs.append(f"{label}: {', '.join(sorted(both))} is in both avoid and embrace")
+    return errs
+
+
+def pick_direction(data) -> Dict:
+    """The contract: a single direction object, or the one marked "picked": true in a directions list."""
+    if isinstance(data, dict):
+        return data
+    if isinstance(data, list) and all(isinstance(d, dict) for d in data):
+        picked = [d for d in data if d.get("picked")]
+        if len(picked) == 1:
+            return picked[0]
+        if not picked and len(data) == 1:
+            return data[0]
+        raise ValueError("mark exactly one direction with \"picked\": true" if data else "the directions list is empty")
+    raise ValueError("a direction file holds one direction object or a list of them")
+
+
+def load_direction(path: str) -> Dict:
+    p = Path(path)
+    if not p.is_file():
+        sys.exit(f"--direction: no such file: {path}")
+    try:
+        d = pick_direction(json.loads(p.read_text(encoding="utf-8")))
+    except (ValueError, json.JSONDecodeError) as exc:
+        sys.exit(f"--direction {path}: {exc}")
+    errs = validate_direction(d)
+    if errs:
+        sys.exit("--direction " + path + ":\n  " + "\n  ".join(errs))
+    ignored = unknown_keys(d)[1]
+    if ignored:
+        print(f"note: {d['name']}: keys not used by the checks: {', '.join(ignored)}", file=sys.stderr)
+    return d
+
+
+def declared_colours(d: Dict, tokens: Dict[str, Sequence[int]]) -> Tuple[Dict[str, str], List[str]]:
+    """{role: hex} for the role colours and extra colours, resolving custom property names; and the names not found.
+
+    A translucent token (a hairline at 10% ink) is composited over the declared ground, as it would render there."""
+    out, missing = {}, []
+    for k in DIRECTION_ROLES:
+        if d.get(k):
+            out[k] = rgb_to_hex(hex_to_rgb(d[k]))
+    ground = hex_to_rgb(out["ground"]) if "ground" in out else (255, 255, 255)
+    for role, v in (d.get("colours") or {}).items():
+        if _is_hex(v):
+            out[role] = rgb_to_hex(hex_to_rgb(v))
+        elif v in tokens:
+            t = tokens[v]
+            alpha = float(t[3]) if len(t) > 3 else 1.0
+            out[role] = rgb_to_hex([alpha * t[j] + (1 - alpha) * ground[j] for j in range(3)])
+        else:
+            missing.append(f"{role} ({v})")
+    return out, missing
+
+
+def in_palette(colour: str, palette: Sequence[str], tolerance: float = 0.03) -> bool:
+    """A declared colour, or a mix of two declared colours (a tint, hairline or hover made with alpha)."""
+    rgb = hex_to_rgb(colour)
+    rgbs = [hex_to_rgb(p) for p in palette]
+    if any(delta_e(rgb, p) <= tolerance for p in rgbs):
+        return True
+    for i, p in enumerate(rgbs):
+        for q in rgbs[i + 1:]:
+            d = [q[j] - p[j] for j in range(3)]
+            norm = sum(x * x for x in d)
+            if not norm:
+                continue
+            t = max(0.0, min(1.0, sum((rgb[j] - p[j]) * d[j] for j in range(3)) / norm))  # alpha mixes in sRGB
+            if delta_e(rgb, [p[j] + t * d[j] for j in range(3)]) <= tolerance:
+                return True
+    return False
+
+
+def _shadow_parts(shadow: Dict) -> List[Tuple[float, float, float, Optional[str], float]]:
+    """(x, y, blur, colour, alpha) for each painted part of one computed box-shadow."""
+    out = []
+    colours = shadow.get("normalized") or []
+    for i, part in enumerate(split_shadows(shadow.get("value", ""))):
+        c = colours[i] if i < len(colours) else None
+        if not c or c[1] < 0.05:
+            continue  # a transparent placeholder shadow, kept for transitions
+        lengths = [float(x) for x in re.findall(r"(-?[\d.]+)px", re.sub(r"\([^)]*\)", "", part))] + [0.0, 0.0, 0.0]
+        out.append((lengths[0], lengths[1], lengths[2], c[0], c[1]))
+    return out
+
+
+def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tuple[str, str]]) -> Dict:
+    """Check one rendered viewport against the picked direction.
+
+    Returns rows ("declared X, rendered Y") for evidence.md, findings (check "direction"), the pattern questions
+    left open, and those the direction embraced (struck)."""
+    rows: List[Dict] = []
+    findings: List[Dict] = []
+
+    def row(aspect: str, declared: str, rendered: str, result: str) -> None:
+        rows.append({"aspect": aspect, "declared": declared, "rendered": rendered, "result": result})
+
+    def find(rule: str, confidence: str, what: str, where: str = "", key: str = "") -> None:
+        findings.append(_finding("direction", confidence, width, what, where, key=f"direction|{rule}|{key or where}"))
+
+    tokens = (m.get("tokens") or {}).get("colours") or {}
+    vw, vh = m["viewport"]["width"], m["viewport"]["height"]
+    anat = m.get("anatomy")
+
+    # Faces: declared faces used and loaded; nothing else rendered.
+    families: Dict[str, int] = {}  # by face_key, so loader-renamed families match the names the brief uses
+    shown: Dict[str, str] = {}
+    for key, chars in (m.get("fonts") or {}).items():
+        fam = key.rsplit("|", 2)[0]
+        families[face_key(fam)] = families.get(face_key(fam), 0) + chars
+        shown.setdefault(face_key(fam), fam)
+    loaded = {face_key(w) for w in m.get("webfonts", [])}
+    declared_faces = {r: d[r] for r in ("display", "body", "mono") if d.get(r)}
+    allowed = {face_key(f) for f in list(declared_faces.values()) + list(d.get("extra_faces", []))}
+    for role, face in declared_faces.items():
+        fl = face_key(face)
+        if fl not in families:
+            row(f"{role.capitalize()} face", face, "not used", "off" if role != "mono" else "not used")
+            if role != "mono":
+                find("face", "measured", f"the direction's {role} face {face} is not used on the page", "fonts", key=f"unused|{fl}")
+        elif fl not in loaded and fl not in SYSTEM_FONTS:
+            row(f"{role.capitalize()} face", face, "declared but never loaded", "off")
+            find("face", "measured", f"the direction's {role} face {face} never loaded, so the page shows a fallback "
+                 "(it may be installed on this machine; visitors will not have it)", "fonts", key=f"fallback|{fl}")
+        else:
+            row(f"{role.capitalize()} face", face, f"{families[fl]} characters", "ok")
+    if declared_faces:
+        for fk, chars in sorted(families.items(), key=lambda fc: -fc[1]):
+            if fk not in allowed:
+                row("Other face", "none", f"{shown[fk]}, {chars} characters", "off")
+                find("face", "measured", f"{shown[fk]} sets {chars} characters; the direction's faces are {', '.join(declared_faces.values())}",
+                     "fonts", key=f"extra|{fk}")
+
+    # Colours: the ground, and every rendered colour against the declared palette and its mixes.
+    palette, missing = declared_colours(d, tokens)
+    for name in missing:
+        row("Colour token", name, "not found on :root", "not measured")
+        find("colour", "uncertain", f"colour {name} is not a custom property on :root; its uses could not be checked", "colours", key=f"token|{name}")
+    ground = rgb_to_hex(hex_to_rgb(m.get("ground", "#ffffff")))
+    ok_ground = delta_e(hex_to_rgb(ground), hex_to_rgb(palette["ground"])) <= 0.03
+    row("Ground", palette["ground"], ground, "ok" if ok_ground else "off")
+    if not ok_ground:
+        find("ground", "measured", f"the page's ground is {ground}; the direction's is {palette['ground']}", "ground")
+    used: Dict[str, Tuple[float, str, str]] = {}
+    for g in m.get("text", []):
+        w, kind, sel = used.get(g["fg"], (0.0, "text", g["selector"]))
+        used[g["fg"]] = (w + g["chars"] * 40, kind, sel)  # a character weighs about as much as 40px of fill
+    for f in m.get("fills", []):
+        if f["area"] >= 16:
+            w, kind, sel = used.get(f["colour"], (0.0, "background", f["selector"]))
+            used[f["colour"]] = (w + f["area"], kind, sel)
+    for b in m.get("borders", []):
+        w, kind, sel = used.get(b["colour"], (0.0, "border", b["selector"]))
+        used[b["colour"]] = (w + b["length"], kind, sel)
+    off = sorted(((w, c, kind, sel) for c, (w, kind, sel) in used.items() if not in_palette(c, list(palette.values()))), reverse=True)
+    row("Palette", ", ".join(f"{k} {v}" for k, v in palette.items()), f"{len(used)} colours rendered, {len(off)} outside it",
+        "ok" if not off else "off")
+    for _, colour, kind, sel in off[:8]:
+        find("colour", "measured", f"{kind} {colour} ({oklch_text(colour)}) is neither a direction colour nor a mix of two", sel, key=colour)
+    if d.get("accent_budget") is not None:
+        budget = float(d["accent_budget"])
+        if anat is None:
+            row("Accent budget", f"{budget * 100:.0f}% of the first viewport", "not in this measurement", "not measured")
+        else:
+            share = _share(anat.get("viewportFills") or {}, palette["accent"], float(vw * vh) or 1.0) or 0.0
+            row("Accent budget", f"at most {budget * 100:.0f}% of the first viewport", f"{share * 100:.1f}%", "ok" if share <= budget else "off")
+            if share > budget:
+                find("accent", "measured", f"accent {palette['accent']} fills {share * 100:.1f}% of the first viewport; "
+                     f"the direction's budget is {budget * 100:.0f}%", "first viewport")
+    collisions = vision_collisions([(v, k) for k, v in palette.items()])
+    if collisions:
+        row("Colour vision", "declared colours stay distinct",
+            "; ".join(f"{c['a_label']} and {c['b_label']} merge under {c['kind']}" for c in collisions), "check")
+
+    # Type, spacing, shape, depth, motion.
+    sizes = sorted({float(k.rsplit("|", 2)[1]) for k in (m.get("fonts") or {})})
+    if d.get("type_sizes_max"):
+        mx = d["type_sizes_max"]
+        row("Type sizes", f"at most {mx}", f"{len(sizes)}: {', '.join(f'{s:g}' for s in sizes)}", "ok" if len(sizes) <= mx else "off")
+        if len(sizes) > mx:
+            find("type-scale", "measured", f"{len(sizes)} distinct type sizes ({', '.join(f'{s:g}' for s in sizes)}); the direction allows {mx}", "fonts")
+    if d.get("spacing_base"):
+        base = d["spacing_base"]
+        gaps = {int(g): n for g, n in ((anat or {}).get("gaps") or {}).items()}
+        total = sum(gaps.values())
+        if anat is None or total < 5:
+            row("Spacing", f"multiples of {base}px", f"{total} stacked gaps measured, too few to judge", "not measured")
+        else:
+            offscale = sorted(((n, g) for g, n in gaps.items() if not _on_scale(g, base)), reverse=True)
+            share_off = sum(n for n, _ in offscale) / total
+            row("Spacing", f"multiples of {base}px", f"{(1 - share_off) * 100:.0f}% of {total} vertical gaps", "ok" if share_off <= 0.2 else "off")
+            if share_off > 0.2:
+                find("spacing", "uncertain", f"{share_off * 100:.0f}% of vertical gaps are off the {base}px scale: "
+                     + ", ".join(f"{g}px x{n}" for n, g in offscale[:5]), "layout")
+    if d.get("radii"):
+        allowed_r = d["radii"]
+        nums = [v for v in allowed_r if v != "pill"]
+        listed = ", ".join(str(v) for v in allowed_r)
+        if anat is None:
+            row("Corner radii", listed, "not in this measurement", "not measured")
+        else:
+            seen = anat.get("radii") or {}
+            bad = [(k, v) for k, v in seen.items() if k != "0" and not (
+                (k == "pill" and "pill" in allowed_r) or (k != "pill" and any(abs(float(k) - n) <= 0.5 for n in nums)))]
+            row("Corner radii", listed + " (square corners always allowed)",
+                ", ".join(f"{k}{'' if k == 'pill' else 'px'} x{v['count']}" for k, v in sorted(seen.items())) or "none", "ok" if not bad else "off")
+            for k, v in bad:
+                find("radius", "measured", f"corner radius {k}{'' if k == 'pill' else 'px'} on {v['count']} element(s); the direction allows {listed}",
+                     v["selector"], key=k)
+    if d.get("shadows") in ("none", "subtle"):
+        stance = d["shadows"]
+        bad: Dict[str, List[str]] = {}  # kind -> selectors: box-shadow, drop-shadow (filter), text-shadow
+        every = [dict(sh, kind="box-shadow") for sh in m.get("shadows", [])] + list(m.get("otherShadows", []))
+        for sh in every:
+            parts = _shadow_parts(sh)
+            if stance == "none" and parts:
+                bad.setdefault(sh["kind"], []).append(sh["selector"])
+            elif stance == "subtle" and any(blur > 24 or abs(y) > 16 or (blur >= 12 and a >= 0.2 and oklch(hex_to_rgb(c))[1] >= 0.08)
+                                            for _x, y, blur, c, a in parts):
+                bad.setdefault(sh["kind"], []).append(sh["selector"])
+        total = sum(len(v) for v in bad.values())
+        row("Shadows", stance, ", ".join(f"{len(v)} {k}" for k, v in bad.items()) + " outside the stance" if bad else "within",
+            "off" if bad else "ok")
+        what = "shadows" if stance == "none" else "heavy or coloured shadows"
+        for kind, selectors in bad.items():
+            find("shadow", "measured", f"{len(selectors)} element(s) have {what} ({kind}); the direction's shadow stance is {stance}"
+                 + ("" if total == len(selectors) else f" ({total} in all)"), selectors[0], key=kind)
+    if d.get("motion") in ("none", "feedback"):
+        animated = m.get("animated", 0)
+        limit = 0 if d["motion"] == "none" else 3
+        row("Motion", d["motion"], f"{animated} element(s) run CSS animations", "ok" if animated <= limit else "off")
+        if animated > limit:
+            find("motion", "measured" if d["motion"] == "none" else "uncertain",
+                 f"{animated} element(s) run CSS animations; the direction's motion stance is {d['motion']}", "animations")
+
+    # Patterns the direction named: avoided ones that show are findings; embraced ones are struck.
+    avoid = {_pattern_id(p) for p in d.get("avoid", [])}
+    embrace = {_pattern_id(p) for p in d.get("embrace", [])}
+    by_name = {name: pid for pid, name in PATTERN_IDS.items()}
+    remaining, embraced = [], []
+    for name, detail in questions:
+        pid = by_name.get(name)
+        if pid in embrace:
+            embraced.append((name, detail))
+        elif pid in avoid:
+            find("avoid", "uncertain", f"the direction's avoid list names \"{name}\" ({pid}) and the page shows it: {detail}", "patterns", key=pid)
+        else:
+            remaining.append((name, detail))
+    if avoid:
+        row("Avoid list", ", ".join(sorted(avoid)), f"{len([f for f in findings if f['key'].startswith('direction|avoid|')])} shown", "ok"
+            if not any(f["key"].startswith("direction|avoid|") for f in findings) else "off")
+    return {"name": d.get("name", ""), "rows": rows, "findings": findings, "questions": remaining, "embraced": embraced}
+
+
 # --------------------------------------------------------------------------- evidence assembly
 
 def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List] = None, console: Optional[List[str]] = None,
-                   pseudo: Optional[Dict[int, Dict]] = None, captures: Optional[Dict[str, str]] = None) -> Dict:
+                   pseudo: Optional[Dict[int, Dict]] = None, captures: Optional[Dict[str, str]] = None,
+                   direction: Optional[Dict] = None, references: Optional[Sequence[Tuple[str, Dict, int]]] = None) -> Dict:
     widths = sorted(viewports, reverse=True)
     widest = viewports[widths[0]]
     findings: List[Dict] = []
+    fp = fingerprint(widest)
+    questions = pattern_questions(widest, fp)
+    conformance = None
+    if direction is not None:
+        conformance = direction_conformance(widest, direction, widths[0], questions)
+        findings += conformance.pop("findings")
+        questions = conformance.pop("questions")
+    findings += vision_findings(widest, widths[0])
     for w in widths:
         findings += analyse_viewport(viewports[w], w)
     base_keys = {f["key"] for f in findings}
@@ -451,7 +1135,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         f.pop("width")
         merged[f["key"]] = f
     order = {"measured": 0, "uncertain": 1, "unmeasurable": 2}
-    fp = fingerprint(widest)
+    anatomy = anatomy_summary(widest, accent=(direction or {}).get("accent"))
     return {
         "target": target,
         "captured_at": _dt.datetime.now().replace(microsecond=0).isoformat(),
@@ -460,7 +1144,11 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         "findings": sorted(merged.values(), key=lambda f: (order[f["confidence"]], f["check"])),
         "token_note": token_note,
         "fingerprint": fp,
-        "questions": pattern_questions(widest, fp),
+        "questions": questions,
+        "direction": conformance,
+        "anatomy": anatomy,
+        "benchmark": ({"references": [{"label": label, "width": w} for label, _, w in references],
+                       "rows": benchmark(anatomy, [(label, s) for label, s, _ in references])} if references else None),
         "viewports": {str(w): viewports[w] for w in widths},
         "focus": focus or [],
     }
@@ -508,6 +1196,14 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             lines.append(f"\n{len(fnd) - MAX_ROWS} more in evidence.json.")
     else:
         lines.append("None.")
+    dc = ev.get("direction")
+    if dc:
+        off = sum(r["result"] == "off" for r in dc["rows"])
+        lines += ["", f"## Direction conformance: {_cell(dc['name'])}", "",
+                  f"The rendered page at {ev['widths'][0]} against the picked direction: {off} aspect(s) off. "
+                  "Each \"off\" row has a `direction` finding above.", "",
+                  "| Aspect | Declared | Rendered | Result |", "|---|---|---|---|"]
+        lines += [f"| {_cell(r['aspect'])} | {_cell(r['declared'])} | {_cell(r['rendered'])} | {r['result']} |" for r in dc["rows"]]
     lines += ["", "## Not measured", ""]
     unmeas = widest.get("unmeasurable", [])
     if unmeas:
@@ -519,6 +1215,9 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
     if widest["document"].get("iframes"):
         lines.append(f"- {widest['document']['iframes']} iframe(s) not measured.")
     lines.append(f"- Token adherence: {ev['token_note']}.")
+    if not widest.get("anatomy"):
+        why = f"the measurement failed ({widest['anatomyError']})" if widest.get("anatomyError") else "rerun with the current measure.js"
+        lines.append(f"- Anatomy (accent share, text density, gaps, radii, button styles): not in this measurement; {why}.")
     lines.append("- Layout similarity, imagery quality and taste: for the reviewer, from the captures.")
     contrast = sorted(widest.get("text", []), key=lambda g: g["ratio"])[:12]
     if contrast:
@@ -549,6 +1248,22 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         lines += ["", "## First viewport", "",
                   f"Largest text {lg['size']:g}px \"{_cell(lg['text'])}\"{' (centred)' if fv.get('centred') else ''}; "
                   f"largest image or media covers {fv.get('mediaShare', 0) * 100:.0f}% of it; {fv.get('actions', 0)} links or buttons."]
+    bm, anat = ev.get("benchmark"), ev.get("anatomy")
+    if bm:
+        refs = bm["references"]
+        named = ", ".join(_cell(r["label"]) + " at " + str(r["width"]) for r in refs)
+        lines += ["", "## Against the references", "",
+                  f"The build at {ev['widths'][0]} beside each reference capture ({named}). "
+                  "An inventory, not a score: a note marks where the build "
+                  "sits outside the references' range, which is a question for the reviewer, not a defect.", "",
+                  "| Measure | Build | " + " | ".join(_cell(r["label"]) for r in refs) + " | Note |",
+                  "|---|---|" + "---|" * len(refs) + "---|"]
+        lines += [f"| {r['label'].strip()} | {r['build']} | " + " | ".join(r["refs"]) + f" | {r['note']} |" for r in bm["rows"]]
+    elif anat:
+        lines += ["", f"## Anatomy at {ev['widths'][0]}", "",
+                  "Inventory for the brief and the reviewer; capture references with the same tool and pass `--references` to compare. "
+                  "n/m = not measured.", "", "| Measure | Value |", "|---|---|"]
+        lines += [f"| {label.strip()} | {_fmt(anat.get(key), kind)} |" for key, label, kind in BENCHMARK_ROWS]
     if ev.get("focus"):
         steps = [s for s in ev["focus"] if s]
         lines += ["", "## Keyboard", "", f"Tab order (first {len(steps)}): "
@@ -556,6 +1271,8 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
     if ev.get("questions"):
         lines += ["", "## Pattern questions", "", "Each names a patterns.md entry this page shows. Strike it if the brief chose it; otherwise it is a finding.", ""]
         lines += [f"- **{name}**: {_cell(detail)}. Did the brief choose this?" for name, detail in ev["questions"]]
+    if dc and dc.get("embraced"):
+        lines += ["", "Struck, because the direction embraces them: " + "; ".join(f"{name} ({_cell(detail)})" for name, detail in dc["embraced"]) + "."]
     return "\n".join(lines) + "\n"
 
 
@@ -647,10 +1364,25 @@ def board_html(directions: List[Dict], webfonts: bool = True) -> str:
         chips = "".join(
             f'<div class="chip"><span style="background:{html.escape(d[k])}"></span>{k} {html.escape(d[k])}</div>'
             for k in ("ground", "ink", "muted", "accent") if d.get(k))
+        def verdict(c: Dict) -> str:
+            if c["pass"]:
+                return f"pass ({c['required']:g})"
+            near = nearest_passing(c["fg"], c["bg"], c["required"])
+            return f"FAIL ({c['required']:g})" + (f" · try {near[0]}" if near else "")
         table = "".join(
-            f'<tr><td>{html.escape(c["pair"])}</td><td>{c["ratio"]}:1</td><td>{"pass" if c["pass"] else "FAIL"} ({c["required"]:g})</td></tr>'
+            f'<tr><td>{html.escape(c["pair"])}</td><td>{c["ratio"]}:1</td><td>{html.escape(verdict(c))}</td></tr>'
             for c in checks)
         sketch = f'<pre>{html.escape(d["sketch"])}</pre>' if d.get("sketch") else ""
+        stances = [s for s in (
+            f"accent ≤ {d['accent_budget'] * 100:g}% of first view" if d.get("accent_budget") else "",
+            f"≤ {d['type_sizes_max']} type sizes" if d.get("type_sizes_max") else "",
+            f"spacing ×{d['spacing_base']}px" if d.get("spacing_base") else "",
+            "radii " + "/".join(str(r) for r in d["radii"]) if d.get("radii") else "",
+            f"shadows {d['shadows']}" if d.get("shadows") else "",
+            f"motion {d['motion']}" if d.get("motion") else "",
+            "avoid " + ", ".join(str(p) for p in d["avoid"]) if d.get("avoid") else "",
+        ) if s]
+        sketch += f'<p class="stance">{html.escape(" · ".join(stances))}</p>' if stances else ""
         accent = d.get("accent") or d["ink"]
         cols.append(f"""
 <section style="background:{html.escape(d['ground'])};color:{html.escape(d['ink'])}">
@@ -678,7 +1410,7 @@ h2{{margin:0;font-size:52px;line-height:1.02;font-weight:700}} .concept{{margin:
 .meta{{margin-top:12px;background:#fff;color:#111;padding:16px;font:12px/1.45 ui-monospace,Menlo,monospace}}
 .chips{{display:flex;flex-wrap:wrap;gap:10px}} .chip{{display:flex;align-items:center;gap:6px}} .chip span{{width:18px;height:18px;border:1px solid #0003;display:inline-block}}
 table{{border-collapse:collapse;margin-top:8px;width:100%}} td{{padding:2px 6px 2px 0;border-top:1px solid #0001}} pre{{margin:8px 0 0;white-space:pre-wrap}}
-.missing{{color:#a00;font-weight:700}}
+.missing{{color:#a00;font-weight:700}} .stance{{margin:8px 0 0}}
 </style></head><body>{''.join(cols)}</body></html>"""
 
 
@@ -760,15 +1492,24 @@ def _check_compare(path: Optional[str]) -> None:
 
 
 RESERVED_STATES = {"viewport", "pseudo-locale", "reduced-motion"}
+VISION_KINDS = ("deuteranopia", "protanopia", "tritanopia", "achromatopsia")
+
+
+def _context_inputs(args) -> Tuple[Optional[Dict], Optional[List[Tuple[str, Dict, int]]]]:
+    """The direction contract and reference anatomies, checked before any browser starts."""
+    _check_compare(args.compare)
+    direction = load_direction(args.direction) if args.direction else None
+    references = load_references(args.references) if args.references else None
+    return direction, references
 
 
 def cmd_capture(args) -> int:
-    _check_compare(args.compare)
+    direction, references = _context_inputs(args)
     widths = [int(w) for w in args.widths.split(",")]
     for sw, name, _action, _sel in args.state:
         if sw not in widths:
             sys.exit(f"--state {name}: width {sw} is not in --widths {args.widths}")
-        if name in RESERVED_STATES:
+        if name in RESERVED_STATES or name.startswith("vision-"):
             sys.exit(f"--state name {name!r} is reserved; choose another")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -811,6 +1552,27 @@ def cmd_capture(args) -> int:
                         seen_idx.add(step["index"])
                     focus.append(step)
                 page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+            if args.vision and w == max(widths):
+                # Chromium simulates the deficiency at paint time; screenshots for the reviewer, first viewport only.
+                cdp = None
+                try:
+                    cdp = ctx.new_cdp_session(page)
+                    page.evaluate("scrollTo(0, 0)")
+                    for kind in VISION_KINDS:
+                        cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": kind})
+                        vshot = out / f"{w}-vision-{kind}.png"
+                        page.screenshot(path=str(vshot))
+                        captures[f"{w} vision {kind}"] = str(vshot)
+                except Exception as exc:  # noqa: BLE001 - CDP is Chromium-only
+                    console.append(f"vision captures not taken: {str(exc).splitlines()[0][:100]}")
+                finally:
+                    # Never let a simulation leak into the state and pseudo-locale captures that follow.
+                    if cdp is not None:
+                        try:
+                            cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": "none"})
+                            cdp.detach()
+                        except Exception:  # noqa: BLE001
+                            pass
             for sw, name, action, selector in args.state:
                 if sw != w:
                     continue
@@ -853,7 +1615,8 @@ def cmd_capture(args) -> int:
         if c not in seen:
             seen.add(c)
             unique.append(c)
-    ev = build_evidence(url, viewports, focus=focus, console=unique, pseudo=pseudo, captures=captures)
+    ev = build_evidence(url, viewports, focus=focus, console=unique, pseudo=pseudo, captures=captures,
+                        direction=direction, references=references)
     return _write_evidence(ev, out, args.compare)
 
 
@@ -865,13 +1628,15 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
     (out / "evidence.md").write_text(render_markdown(ev, diff, compare or ""), encoding="utf-8")
     update_state(out, out / "evidence.md")
     measured = sum(f["confidence"] == "measured" for f in ev["findings"])
+    off = sum(r["result"] == "off" for r in ev["direction"]["rows"]) if ev.get("direction") else None
     print(f"{out / 'evidence.md'}: {measured} measured, {len(ev['findings']) - measured} uncertain finding(s), "
-          f"{len(ev['questions'])} pattern question(s), {len(ev['captures'])} capture(s).")
+          f"{len(ev['questions'])} pattern question(s), {len(ev['captures'])} capture(s)"
+          + (f", {off} direction aspect(s) off" if off is not None else "") + ".")
     return 0
 
 
 def cmd_report(args) -> int:
-    _check_compare(args.compare)
+    direction, references = _context_inputs(args)
     viewports: Dict[int, Dict] = {}
     for f in args.measurements:
         data = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -881,7 +1646,7 @@ def cmd_report(args) -> int:
         viewports[w] = data
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    return _write_evidence(build_evidence(args.target or "page", viewports), out, args.compare)
+    return _write_evidence(build_evidence(args.target or "page", viewports, direction=direction, references=references), out, args.compare)
 
 
 def contrast_pairs(values: Sequence[str]) -> List[Dict]:
@@ -902,7 +1667,45 @@ def cmd_contrast(args) -> int:
         sys.exit(str(exc))
     for r in rows:
         verdict = "passes for text" if r["text"] else ("large text and UI only" if r["large_or_ui"] else "fails")
-        print(f"{r['fg']} on {r['bg']}: {r['ratio']}:1, {verdict}")
+        line = f"{r['fg']} on {r['bg']}: {r['ratio']}:1, {verdict}"
+        if not r["text"]:
+            near = nearest_passing(r["fg"], r["bg"], 4.5)
+            line += f"; nearest for text: {near[0]} ({near[1]}:1)" if near else ""
+            if not r["large_or_ui"]:
+                near3 = nearest_passing(r["fg"], r["bg"], 3)
+                line += f"; nearest for large text and UI: {near3[0]} ({near3[1]}:1)" if near3 else ""
+        print(line)
+    return 0
+
+
+def parse_named_colours(values: Sequence[str]) -> List[Tuple[str, str]]:
+    """'danger=#e5484d' or '#e5484d' -> [(hex, label)]."""
+    out = []
+    for v in values:
+        label, _, colour = v.rpartition("=")
+        colour = colour.strip()
+        if not _is_hex(colour):
+            raise ValueError(f"not a hex colour: {v!r} (use #rrggbb or name=#rrggbb)")
+        out.append((rgb_to_hex(hex_to_rgb(colour)), label.strip() or colour))
+    if len(out) < 2:
+        raise ValueError("give at least two colours")
+    return out
+
+
+def cmd_vision(args) -> int:
+    try:
+        colours = parse_named_colours(args.colours)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    hits = vision_collisions(colours)
+    for c in hits:
+        print(f"MERGE {c['a_label']} {c['a']} and {c['b_label']} {c['b']}: dE {c['normal']} with typical vision, "
+              f"{c['simulated']} under {c['kind']}. Do not let colour alone tell them apart.")
+    near = [(a, b) for i, a in enumerate(colours) for b in colours[i + 1:] if delta_e(hex_to_rgb(a[0]), hex_to_rgb(b[0])) < 0.10]
+    for a, b in near:
+        print(f"close {a[1]} {a[0]} and {b[1]} {b[0]}: dE {delta_e(hex_to_rgb(a[0]), hex_to_rgb(b[0])):.3f} even with typical vision.")
+    if not hits and not near:
+        print(f"All {len(colours)} colours stay distinct under simulated protanopia, deuteranopia and tritanopia.")
     return 0
 
 
@@ -956,16 +1759,16 @@ def cmd_board(args) -> int:
     directions = json.loads(Path(args.directions).read_text(encoding="utf-8"))
     if not isinstance(directions, list) or not all(isinstance(d, dict) for d in directions):
         sys.exit("directions.json must be a list of objects")
+    # The same file becomes the contract once one is picked, so its contract fields are checked now.
+    errs = [e for d in directions for e in validate_direction(d)]
+    if sum(bool(d.get("picked")) for d in directions) > 1:
+        errs.append("more than one direction is marked \"picked\": true")
+    if errs:
+        sys.exit("directions.json:\n  " + "\n  ".join(errs))
     for d in directions:
-        for k in ("name", "ground", "ink"):
-            if not d.get(k):
-                sys.exit(f"each direction needs name, ground and ink; missing {k!r} in {d.get('name', d)}")
-        for k in ("ground", "ink", "muted", "accent", "on_accent"):
-            if d.get(k):
-                try:
-                    hex_to_rgb(d[k])
-                except ValueError:
-                    sys.exit(f"{d['name']}: {k} must be a hex colour such as #1b1b1b, got {d[k]!r}")
+        ignored = unknown_keys(d)[1]
+        if ignored:
+            print(f"note: {d['name']}: kept but not drawn or checked: {', '.join(ignored)}", file=sys.stderr)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     page_path = out / "board.html"
@@ -974,7 +1777,9 @@ def cmd_board(args) -> int:
     for i, d in enumerate(directions, 1):
         fails = [c for c in direction_checks(d) if not c["pass"]]
         report.append(f"Direction {i} {d['name']}: " + ("contrast pre-check passes" if not fails else
-                      "FAILS " + "; ".join(f"{c['pair']} {c['ratio']}:1 < {c['required']:g}" for c in fails)))
+                      "FAILS " + "; ".join(f"{c['pair']} {c['ratio']}:1 < {c['required']:g}"
+                                           + (lambda n: f" (try {n[0]}, {n[1]}:1)" if n else "")(nearest_passing(c["fg"], c["bg"], c["required"]))
+                                           for c in fails)))
     with _playwright()() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1440, "height": 900})
@@ -1048,6 +1853,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--pseudo-locale", action="store_true", help="also capture with text lengthened and accented")
     c.add_argument("--no-reduced-motion", action="store_true")
     c.add_argument("--compare", help="a previous evidence.json: report resolved, new and persisting findings")
+    c.add_argument("--vision", action="store_true", help="also capture the first viewport under simulated colour-vision deficiencies")
     c.set_defaults(func=cmd_capture)
 
     r = sub.add_parser("report", help="build evidence.md from atelierMeasure() JSON saved by another browser tool")
@@ -1056,6 +1862,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     r.add_argument("--target")
     r.add_argument("--compare")
     r.set_defaults(func=cmd_report)
+
+    for p in (c, r):
+        p.add_argument("--direction", help="directions.json (the entry marked \"picked\": true) or one direction: check the page against it")
+        p.add_argument("--references", nargs="+", metavar="EVIDENCE_JSON",
+                       help="reference captures' evidence.json files: compare the build's anatomy with theirs")
 
     lg = sub.add_parser("ledger", help="opt-in, local record of palettes and faces across projects")
     lg.add_argument("action", choices=["check", "add"])
@@ -1072,6 +1883,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     k = sub.add_parser("contrast", help="ratios for planned colour pairs, before anything is built")
     k.add_argument("colours", nargs="+", help="FG BG [FG BG ...] as hex")
     k.set_defaults(func=cmd_contrast)
+
+    v = sub.add_parser("vision", help="planned colours that merge under simulated colour-vision deficiencies")
+    v.add_argument("colours", nargs="+", help="hex or name=hex, e.g. ok=#30a46c danger=#e5484d")
+    v.set_defaults(func=cmd_vision)
 
     b = sub.add_parser("board", help="render the three directions as specimens with contrast pre-checks")
     b.add_argument("directions", help="JSON list of {name, concept, display, body, ground, ink, muted, accent, sketch}")

@@ -142,6 +142,28 @@ The direction board, with a deliberately failing third palette:
   - **The `/browse` path:** running `measure.js` and then `report` has not been tested.
   - **Pseudo-locale:** not checked against real right-to-left or CJK text.
 
+## 0.3.0: direction contract
+
+| Check | Result |
+|---|---|
+| `conforming.html` captured with `--direction` (two faces, four sizes, an 8px rhythm, 0 or 4px corners, no shadow or motion, rust accent under 1% of the first viewport) | 0 findings, 0 open pattern questions; all conformance rows ok; "warm paper" and "tracked labels" struck because the contract embraces them |
+| `violating.html` captured against the same contract | Every planted drift found: unused declared faces, two undeclared faces, white ground, three off-palette colours, accent at 23% of the first viewport (budget 5%), 7 type sizes (max 4), gaps of 13px and 22px on an 8px base, 12px radii, card shadows, an animation, a missing `--rule` token, and the gradient, equal-cards and violet-accent patterns from the avoid list |
+| Same page with `--references` (the conforming page as reference) | Notes on type sizes, accent share, colours, shadows and gaps outside the reference's range; none on faces |
+| `--vision` | Four simulation screenshots written, each different from the normal capture; the red and green status text reported as a `colour-vision` finding |
+| `clean.html` (no `--direction`) | Still 0 findings and 0 questions: the new checks add nothing to a clean page |
+| A real site as a reference: GOV.UK captured at 1440 with `--tabs 0`, then used in `--references` | Anatomy measured without errors: 5 type sizes, 2 painted colours, its blue hero band as the accent (52% of the first viewport), 17% text coverage, 5 button styles, 9 distinct gaps with 51% on a 4px grid. The drifting fixture's notes against it were plausible (more type sizes and painted colours, less text) |
+| Fresh-context code review of the branch | 7 findings, all fixed and pinned by tests: vision emulation now reset in `finally`; `border-radius: 50%` is a pill; a nested fill is taken out of the fill it covers; translucent tokens composite over the ground; too few gaps are "not measured", not "off"; board files with extra keys still render, and only likely typos are errors; loader-renamed faces (next/font, Fontsource) match the brief's names |
+| A measurement failure inside the new anatomy pass | Caught: contrast and the other checks still run, and evidence.md says why anatomy is missing |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.3.0)
+
+- A full headless `/atelier` run using the contract. The contract, reference and vision checks are verified on fixtures and one real reference site, not on a real build loop with a reviewer.
+- Reference sites behind cookie walls, heavily client-rendered sites, and sites that block headless browsers. Only GOV.UK was measured.
+- A real Next.js or Fontsource project: the font-name normalisation is unit-tested on their naming schemes only.
+- Whether the benchmark notes improve the reviewer's comparative findings; that needs paired runs with and without `--references`.
+- Faces served from a cross-origin stylesheet that hides its `@font-face` rules: they are expected to appear in `document.fonts`, but this was not tested.
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.

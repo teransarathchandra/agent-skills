@@ -34,6 +34,7 @@ What it is, who uses it, surface types, intended feeling (from the product summa
 
 ### Direction
 Concept (one or two sentences). Personality, with the avoid list. Signature.
+Contract: where the picked direction is kept (`review/directions.json`, or a committed copy of the picked entry such as `design/direction.json` when review/ is not kept).
 
 ### References
 Each reference and the principle taken from it.
@@ -70,4 +71,4 @@ Known deviations, placeholders awaiting real assets, debts to repay.
 
 - Read the section before any new page or feature and inherit it: same tokens, same component language, same voice.
 - A new surface inside the product extends the system; add only what is new, and note it under Decisions.
-- If the code has drifted from DESIGN.md, report the drift; fix it only when asked. To see it, capture the page before changing anything; evidence.md's off-token colours and type inventory show where rendered values left the recorded system ([evidence.md](evidence.md#drift-from-designmd)).
+- If the code has drifted from DESIGN.md, report the drift; fix it only when asked. To see it, capture the page before changing anything; evidence.md's off-token colours and type inventory show where rendered values left the recorded system, and capturing with `--direction` and the recorded contract shows it aspect by aspect ([evidence.md](evidence.md#drift-from-designmd)).

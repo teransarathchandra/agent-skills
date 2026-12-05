@@ -7,7 +7,7 @@ argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Atelier
@@ -36,7 +36,9 @@ If `review/STATE.md` exists, an earlier run was interrupted: resume from it ([re
 
 Load [references/direction.md](references/direction.md). Write the Direction Brief: concept, references translated into principles, personality and its avoid-list, a signature idea only if it strengthens the product, rationale.
 
-Before building, capture at least two excellent live reference sites into `review/references/` (required; see direction.md). They are the bar the critique holds the build against. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
+Before building, capture at least two excellent live reference sites into `review/references/` with `atelier.py capture` (required; see direction.md), so each is both a screenshot and a measured anatomy. They are the bar the critique holds the build against. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
+
+Write the directions to `review/directions.json` with each one's measurable stances (faces, palette, accent budget, type sizes, spacing base, radii, shadows, motion, avoid and embrace lists; [references/contract.md](references/contract.md)), and mark the chosen one `"picked": true`. That entry is the direction contract: from step 6 on, every capture checks the build against it.
 
 - **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), rendered as a direction board with contrast pre-checks (evidence.md), recommend one, and wait for their pick.
 - **Unattended:** see [Unattended runs](#unattended-runs).
@@ -61,7 +63,8 @@ Define the design language in the project's own mechanism (CSS custom properties
 | Photography, illustration, diagrams, placeholders, licensing | [references/imagery.md](references/imagery.md) |
 | Dashboards, tables, charts, operational tools | [references/data-products.md](references/data-products.md) |
 | Framework, component libraries, install policy, default-theme tells | [references/stack.md](references/stack.md) |
-| Capture, measurement, direction board, sheets, ledger, resuming | [references/evidence.md](references/evidence.md) |
+| Capture, measurement, references, colour vision, direction board, sheets, ledger, resuming | [references/evidence.md](references/evidence.md) |
+| The direction contract: fields, checks, writing one | [references/contract.md](references/contract.md) |
 
 ### 4. Compose
 
@@ -73,17 +76,17 @@ Build in the existing framework and conventions. Preserve business logic, routes
 
 ### 6. Render
 
-Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN` (details and flags in [references/evidence.md](references/evidence.md)). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, hover, focus, empty, error, loading), and writes `evidence.md`: computed contrast, focus, overflow, clipped text, target sizes, names, token adherence, runtime errors and pattern questions. Add `--pseudo-locale` for any surface that will be translated. Open every capture and confirm it shows what its name says.
+Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN`, adding `--direction review/directions.json` when the contract exists and `--references review/references/*/evidence.json` when reference captures do (details and flags in [references/evidence.md](references/evidence.md); add `--vision` when status or chart colours carry meaning). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, hover, focus, empty, error, loading), and writes `evidence.md`: computed contrast (each failure with a passing fix), focus, overflow, clipped text, target sizes, names, token adherence, colour-vision collisions, runtime errors, pattern questions, the build's conformance to its direction contract, and its anatomy beside the references'. Add `--pseudo-locale` for any surface that will be translated. Open every capture and confirm it shows what its name says.
 
 Thresholds: at least 4.5:1 for body and essential UI text, placeholders included; at least 3:1 for large text, icons, input borders, chart marks and focus indicators (details in color.md). A reviewer cannot measure contrast from a screenshot, so the contrast ratios come from evidence.md. Without Python Playwright, capture with the gstack `/browse` skill or `playwright-cli` and run `scripts/measure.js` through it (evidence.md, "Other browser tools"). If no browser works, say so plainly and mark visual review as not done.
 
 ### 7. Critique and improve
 
-Load [references/critique.md](references/critique.md). Hand the captures, `evidence.md`, a sheet of the build beside its references, and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, recapturing each with `--compare` against the previous pass, then a final verification review of the end state, as critique.md defines. Measured findings are fixed or explained; never make changes just to fill a pass or to silence a pattern question. Keep the change log.
+Load [references/critique.md](references/critique.md). Hand the captures, `evidence.md`, a sheet of the build beside its references, and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, recapturing each with `--compare` against the previous pass, then a final verification review of the end state, as critique.md defines. Measured findings are fixed or explained; never make changes just to fill a pass or to silence a pattern question. A `direction` finding means the build left its own direction: fix the build, or, when the build is right, amend the contract and log why; never loosen the contract only to clear findings. Keep the change log.
 
 ### 8. Record and report
 
-Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language. If the user keeps the ledger, record the final pass in it. Then report:
+Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language, including where the direction contract is kept so the next run can check against it. If the user keeps the ledger, record the final pass in it. Then report:
 
 - the direction and why;
 - what was built or changed;
@@ -100,7 +103,7 @@ Load [references/design-md.md](references/design-md.md) and write or update the 
 
 A run is unattended when it is non-interactive (print/`-p` mode, a batch, a scheduled job) or there is no tool or person to answer a question. Unattended, this section overrides any instruction (including the user's own) to wait for a pick or an answer:
 
-- Develop the three directions internally, choose the strongest for this product, state the choice and why in one paragraph, and proceed.
+- Develop the three directions internally, choose the strongest for this product, state the choice and why in one paragraph, and proceed. Still write `review/directions.json` with the choice marked `"picked": true`; the board can be skipped, the contract cannot.
 - Where you would ask, make the most reasonable assumption and list it in the report.
 
 ## Scope

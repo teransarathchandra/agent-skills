@@ -282,6 +282,153 @@
     return { colours: colours, count: names.size, unreadableSheets: unreadable, reducedMotionRule: reducedMotion };
   }
 
+  /** [hex, alpha] for each colour in a computed shadow list, in order. */
+  function shadowColours(value) {
+    return (value.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || []).map(function (c) { var v = rgba(c); return v ? [hex(v), v[3]] : null; });
+  }
+
+  /** The arguments of each drop-shadow() in a computed filter, e.g. "rgba(0, 0, 0, 0.3) 0px 4px 8px". */
+  function dropShadows(filter) {
+    var out = [], i = filter.indexOf("drop-shadow(");
+    while (i !== -1) {
+      var depth = 0, j = i + 12;
+      for (; j < filter.length; j++) {
+        if (filter[j] === "(") depth++;
+        else if (filter[j] === ")") { if (depth === 0) break; depth--; }
+      }
+      out.push(filter.slice(i + 12, j).trim());
+      i = filter.indexOf("drop-shadow(", j);
+    }
+    return out;
+  }
+
+  var CONTROL = 'button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"], a[href]';
+
+  /**
+   * Inventory of the design's anatomy, for the direction contract and the reference benchmark: which colours
+   * paint the first viewport, how much of it is text, the vertical gaps between stacked siblings, the corner
+   * radii, the distinct styles of button-like controls and the line lengths. Facts only; no scores.
+   */
+  function anatomy(vw, vh) {
+    var sx = window.scrollX, sy = window.scrollY;
+    var out = { viewportFills: {}, textArea: 0, elements: 0, gaps: {}, radii: {}, controls: {}, lines: [] };
+    var root = document.body || document.documentElement;
+    var rootPaint = null;
+    [document.documentElement, document.body].forEach(function (el) {
+      var c = el ? rgba(getComputedStyle(el).backgroundColor) : null;
+      if (c && c[3] >= 0.5) rootPaint = hex(c);
+    });
+    // paintOf: the fill each element shows through ({colour, counted}); counted = an element's fill already in viewportFills.
+    var paintOf = new Map();
+    var rootFill = { colour: rootPaint, counted: false };
+    var all = [root].concat(Array.prototype.slice.call(root.getElementsByTagName("*")));
+    var pairs = 0;
+    function inViewportArea(r) {
+      var top = Math.max(r.top + sy, 0), bottom = Math.min(r.bottom + sy, vh);
+      var left = Math.max(r.left, 0), right = Math.min(r.right, vw);
+      return bottom > top && right > left ? (bottom - top) * (right - left) : 0;
+    }
+    var CORNERS = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"];
+    /** Each corner's radius in px (percentages resolve against the box; 50% or more is a pill), as distinct keys. */
+    function radiiOf(cs, r) {
+      var keys = [];
+      CORNERS.forEach(function (prop) {
+        var v = cs[prop] || "0";
+        var px = /%$/.test(v.split(" ")[0]) ? parseFloat(v) / 100 * Math.min(r.width, r.height) : parseFloat(v) || 0;
+        var k = px > 0 && px >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : String(Math.round(px));
+        if (keys.indexOf(k) === -1) keys.push(k);
+      });
+      return keys;
+    }
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var cs = getComputedStyle(el);
+      var inherited = paintOf.has(el.parentElement) ? paintOf.get(el.parentElement) : rootFill;
+      var bg = rgba(cs.backgroundColor);
+      var own = bg && bg[3] >= 0.5 ? hex(bg) : null;
+      var painted = !!own && own !== inherited.colour;
+      paintOf.set(el, painted ? { colour: own, counted: false } : inherited);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      var r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (painted) {
+        var a = inViewportArea(r);
+        if (a > 0) {
+          out.viewportFills[own] = (out.viewportFills[own] || 0) + a;
+          paintOf.get(el).counted = true;
+          // What this fill covers is no longer the ancestor's colour on screen.
+          if (inherited.counted) out.viewportFills[inherited.colour] -= a;
+        }
+      }
+      var bw = parseFloat(cs.borderTopWidth) || 0, bc = rgba(cs.borderTopColor);
+      var bordered = bw > 0 && cs.borderTopStyle !== "none" && bc && bc[3] >= 0.5;
+      var shadowed = (cs.boxShadow && cs.boxShadow !== "none") || /drop-shadow\(/.test(cs.filter || "");
+      if ((painted || bordered || shadowed) && Math.min(r.width, r.height) >= 8) {
+        radiiOf(cs, r).forEach(function (rk) {
+          if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el) };
+          out.radii[rk].count++;
+        });
+      }
+      // Vertical gaps between stacked, in-flow siblings: the spacing rhythm.
+      if (el.children.length >= 2 && pairs < 3000 && cs.display !== "inline") {
+        var prev = null;
+        for (var k = 0; k < el.children.length; k++) {
+          var kid = el.children[k];
+          var kcs = getComputedStyle(kid);
+          if (kcs.display === "none" || kcs.position === "absolute" || kcs.position === "fixed" || kcs.float !== "none") continue;
+          var kr = kid.getBoundingClientRect();
+          if (kr.height <= 0 || kr.width <= 0) continue;
+          if (prev && kr.top >= prev.bottom - 0.5 && kr.left < prev.right && kr.right > prev.left) {
+            var gap = Math.round(kr.top - prev.bottom);
+            if (gap >= 1 && gap <= 160) { out.gaps[gap] = (out.gaps[gap] || 0) + 1; pairs++; }
+          }
+          prev = kr;
+        }
+      }
+      if (el.matches(CONTROL) && !el.matches(":disabled") && !ariaHidden(el) && !screenReaderOnly(el)) {
+        var padX = parseFloat(cs.paddingLeft) || 0;
+        var styled = el.tagName !== "A" || ((painted || bordered) && padX >= 6);
+        if (styled) {
+          var sig = [painted ? own : "none", hex(rgba(cs.color) || [0, 0, 0, 1]), radiiOf(cs, r).join(" "),
+            bordered ? Math.round(bw) + " " + hex(bc) : "no border", parseFloat(cs.fontSize), cs.fontWeight,
+            Math.round(r.height / 4) * 4, cs.textTransform].join("|");
+          if (!out.controls[sig]) out.controls[sig] = { count: 0, selector: selectorOf(el), text: sample(el.textContent || el.value || "") };
+          out.controls[sig].count++;
+        }
+      }
+    }
+    var range = document.createRange();
+    textElements().forEach(function (el) {
+      if (!visible(el) || ariaHidden(el) || screenReaderOnly(el) || textOutOfBox(el)) return;
+      var cs = getComputedStyle(el);
+      var text = ownText(el);
+      if (!text) return;
+      var b = el.getBoundingClientRect();
+      if (b.top + sy < vh && b.bottom + sy > 0) out.elements++;
+      for (var c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType !== 3 || !/\S/.test(c.nodeValue)) continue;
+        range.selectNodeContents(c);
+        var rects = range.getClientRects();
+        for (var j = 0; j < rects.length; j++) out.textArea += inViewportArea(rects[j]);
+      }
+      if (/^(P|LI|DD|BLOCKQUOTE)$/.test(el.tagName) && text.length >= 80 && out.lines.length < 80) {
+        var cpl = charsPerLine(el, cs);
+        if (cpl > 0) out.lines.push(Math.min(cpl, text.length));
+      }
+    });
+    document.querySelectorAll("img, video, canvas, svg").forEach(function (m) {
+      if (m.tagName.toLowerCase() === "svg" && m.parentElement && m.parentElement.closest("svg")) return; // nested svg
+      var b = m.getBoundingClientRect();
+      if (b.width >= 24 && b.height >= 24 && b.top + sy < vh && b.bottom + sy > 0 && visible(m)) out.elements++;
+    });
+    out.textArea = Math.round(out.textArea);
+    Object.keys(out.viewportFills).forEach(function (k) {
+      var v = Math.round(out.viewportFills[k]);
+      if (v > 0) out.viewportFills[k] = v; else delete out.viewportFills[k];
+    });
+    return out;
+  }
+
   function atelierMeasure() {
     var vw = document.documentElement.clientWidth, vh = window.innerHeight;
     var scrollX = window.scrollX, scrollY = window.scrollY;
@@ -294,7 +441,7 @@
         height: docEl.scrollHeight,
         iframes: document.querySelectorAll("iframe").length,
       },
-      text: [], unmeasurable: [], placeholders: [], fills: [], borders: [], shadows: [],
+      text: [], unmeasurable: [], placeholders: [], fills: [], borders: [], shadows: [], otherShadows: [],
       gradients: [], glass: 0, animated: 0, uppercaseTracked: 0, textElements: 0,
       longMeasure: [], hiddenText: [], targets: [], names: [], images: [],
       cardRows: [], nestedCards: 0, headings: [], overflow: null, fonts: {}, clipped: [], overlays: [],
@@ -397,7 +544,19 @@
         borderMap[bkk].length += r.width;
       }
       if (cs.boxShadow && cs.boxShadow !== "none" && result.shadows.length < 200) {
-        result.shadows.push({ selector: selectorOf(el), value: cs.boxShadow, normalized: (cs.boxShadow.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || []).map(function (c) { var v = rgba(c); return v ? [hex(v), v[3]] : null; }) });
+        result.shadows.push({ selector: selectorOf(el), value: cs.boxShadow, normalized: shadowColours(cs.boxShadow) });
+      }
+      // Shadows painted another way: drop-shadow() filters, and text-shadow where it is declared (not inherited).
+      if (result.otherShadows.length < 200) {
+        var drops = dropShadows(cs.filter || "");
+        if (drops.length) {
+          var dv = drops.join(", ");
+          result.otherShadows.push({ kind: "drop-shadow", selector: selectorOf(el), value: dv, normalized: shadowColours(dv) });
+        }
+        var ts = cs.textShadow;
+        if (ts && ts !== "none" && !(el.parentElement && getComputedStyle(el.parentElement).textShadow === ts)) {
+          result.otherShadows.push({ kind: "text-shadow", selector: selectorOf(el), value: ts, normalized: shadowColours(ts) });
+        }
       }
       if (/gradient\(/.test(cs.backgroundImage) && area > 0) {
         var stops = cs.backgroundImage.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || [];
@@ -509,6 +668,8 @@
       };
     }
 
+    // A failure here must never cost the page its contrast, focus and other checks.
+    try { result.anatomy = anatomy(vw, vh); } catch (e) { result.anatomy = null; result.anatomyError = String(e && e.message || e).slice(0, 160); }
     result.tokens = tokens();
     result.webfonts = [];
     if (document.fonts) {

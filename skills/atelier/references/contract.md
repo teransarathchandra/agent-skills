@@ -1,0 +1,82 @@
+# The direction contract
+
+A Direction Brief says what the design should be; the contract says it in a form the rendered page can be checked against. It is not a second design system: it holds the brief's *stances* (which faces, which colours and how scarce the accent is, how many sizes, which corners, whether there is depth or motion, which familiar patterns are rejected or chosen), and the code keeps its own tokens. A build that drifts from its own direction (a face that never loaded, a stray rounded card, a second blue) becomes a measured finding instead of something a reviewer may or may not notice.
+
+## Contents
+
+- Where it lives
+- Fields
+- What is checked
+- Writing a good contract
+- Limits
+
+## Where it lives
+
+The contract is the picked entry of `review/directions.json`, the same file the direction board renders. While choosing, the file holds the three directions; once one is chosen (by the person, or by you when unattended), add `"picked": true` to it. Nothing is copied: the board, the capture and the reviewer read one record.
+
+```bash
+python <skill>/scripts/atelier.py capture <url> --out review/pass1 --direction review/directions.json
+```
+
+`report` takes `--direction` too. The file is validated before the browser starts; a bad value, or a key that looks like a misspelt field (`acent`, `colors`), stops the run with every problem listed, so a typo can never silently switch a check off. Other keys (a direction's `risks` or `layout` notes) are kept and ignored, with a note.
+
+## Fields
+
+`name`, `ground` and `ink` are required. Everything else is optional; leave out what the brief does not decide.
+
+| Field | Example | Meaning |
+|---|---|---|
+| `display`, `body`, `mono` | `"Fraunces"` | Font families. Display and body must be used on the page; mono may be unused. Loader renames match the plain name (next/font's `__Fraunces_1a2b3c`, Fontsource's `Fraunces Variable`) |
+| `extra_faces` | `["Material Symbols"]` | Other families allowed to render (icon fonts, a brand face in the logo) |
+| `ground`, `ink`, `muted`, `accent`, `on_accent` | `"#f4f1ea"` | Role colours, hex (the board needs real values) |
+| `colours` | `{"ok": "--status-ok", "rule": "#d8d2c4"}` | Other colours the direction allows, hex or a `:root` custom property name, so status and chart colours are not duplicated from the code. A translucent token counts as it renders over the ground |
+| `accent_budget` | `0.05` | Most of the first viewport the accent may paint, as a share (fills, not accent text) |
+| `type_sizes_max` | `5` | Most distinct font sizes on the page |
+| `spacing_base` | `8` | Vertical gaps between stacked blocks should be multiples of this |
+| `radii` | `[0, 4, "pill"]` | Allowed rounded corners in px, plus `"pill"`. Every corner of a box is checked. Square corners are always allowed |
+| `shadows` | `"none"` | `none`, `subtle` (no blur over 24px, offset over 16px or coloured glow) or `any`. Covers `box-shadow`, `filter: drop-shadow()` and `text-shadow` |
+| `motion` | `"feedback"` | `none` (no CSS animation), `feedback` (at most three animated elements: spinners, progress) or `expressive` |
+| `avoid` | `["equal-cards", "glass"]` | Pattern ids the brief rejects |
+| `embrace` | `["tracked-labels"]` | Pattern ids the brief chose; their pattern questions are struck |
+| `picked` | `true` | Marks the chosen direction in a list |
+
+The board's own fields (`concept`, `sketch`, `sample`, `action`, `recommended`) and `references` and `notes` are allowed and ignored by the checks.
+
+Pattern ids, and the patterns.md entry each stands for: `gradient` (overused gradient backgrounds), `violet-accent` (generic purple or blue accent), `warm-paper` (warm paper with one earthy accent), `tracked-labels` (tracked uppercase micro-labels), `default-fonts` (default font combinations), `centred-hero` (oversized centred hero), `equal-cards` (repetitive three-column cards), `nested-cards` (excessive rounded cards), `glass` (unnecessary glassmorphism), `glow` (decorative glow), `animation` (unnecessary animations). The full entry name works too.
+
+## What is checked
+
+evidence.md gains a "Direction conformance" table (declared, rendered, result) and a `direction` finding for each aspect that is off. Measured at the widest width.
+
+| Aspect | Off when | Confidence |
+|---|---|---|
+| Faces | a declared display or body face is unused; a declared face is used but never loaded (the visitor sees a fallback); any other family sets text | measured |
+| Ground | the page's ground differs from the declared ground (dE over 0.03) | measured |
+| Palette | a rendered text, fill or border colour is neither a declared colour nor a mix of two declared colours (tints, hairlines and alpha fills are mixes); the heaviest eight are listed | measured |
+| Colour token | a `colours` entry names a custom property that is not on `:root` | uncertain |
+| Accent budget | accent fills more of the first viewport than the budget | measured |
+| Type sizes | more distinct sizes than allowed | measured |
+| Spacing | over 20% of at least five vertical gaps are off the base | uncertain |
+| Radii | a rounded corner not in the list, on any of a box's four corners | measured |
+| Shadows | any box, drop or text shadow under `none`; a heavy or coloured one under `subtle`; one finding per kind | measured |
+| Motion | any animation under `none` (measured); more than three under `feedback` (uncertain) | as stated |
+| Avoid | a pattern the brief rejects shows on the page | uncertain, as pattern signals are |
+
+Declared colours that merge under simulated colour-vision deficiency get a "check" row (evidence.md, "Colour vision").
+
+A `direction` finding is handled like any other: measured ones are fixed or explained in the report, uncertain ones are confirmed in the capture first. Sometimes the build is right and the contract is wrong (the brief allowed one radius, and a second one earns its place). Then change the contract and say why in the change log, rather than leaving a finding to be ignored. Never loosen a contract only to clear findings.
+
+## Writing a good contract
+
+- Write only stances the brief actually takes. A contract that pins everything is a token file; one that pins nothing checks nothing.
+- The avoid list is where the brief's avoid list becomes measurable: carry over every rejected pattern that has an id.
+- Embrace a pattern only when the brief chose it for a reason it states (warm paper for a paper-records product, tracked labels for a specimen sheet).
+- Budgets come from the concept: "one rust stamp per page" is an accent budget of a few percent; "colour everywhere" has none.
+- Before building, run `atelier.py contrast` on the role pairs and `atelier.py vision` on status and chart colours (evidence.md).
+
+## Limits
+
+- Accent share counts painted fills in the first viewport; accent text and SVG fills are not counted. A fill nested in another counts once, and is taken out of the fill it covers; overlapping siblings (an absolutely positioned badge over a banner) can still overlap.
+- Spacing reads gaps between stacked siblings, not padding or horizontal gaps.
+- Faces are read from each element's first declared family, and "loaded" means the page's `document.fonts` loaded it. A face installed on the capturing machine but not served as a web font is reported as a fallback, because visitors will not have it; system faces (Georgia, Verdana, system-ui) are exempt.
+- Everything is measured at the widest captured width; responsive variants are judged from the captures.

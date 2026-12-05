@@ -11,6 +11,8 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - What each check means, and its limits
 - Pattern questions
 - Planned colours
+- Colour vision
+- Measuring the references
 - Direction board
 - Comparison sheets
 - Cross-project ledger
@@ -23,13 +25,17 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 ```bash
 python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 \
   --state "390:menu=click:button[aria-controls=nav]" --state "1440:cta=hover:a.primary" \
-  [--pseudo-locale] [--compare review/pass0/evidence.json]
+  [--pseudo-locale] [--compare review/pass0/evidence.json] \
+  [--direction review/directions.json] [--references review/references/*/evidence.json] [--vision]
 ```
 
 For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each `--state` (click, hover or focus a selector at a width, each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
 
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
+- `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
+- `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
+- `--vision` adds first-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia (`1440-vision-deuteranopia.png`, …) for data products and anything with status or chart colours.
 - A dev server must already be running; the tool does not start one.
 
 ## Reading evidence.md
@@ -46,8 +52,10 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 
 | Check | Measures | Limit |
 |---|---|---|
-| contrast | Every visible text colour against the background composited through its ancestors, alpha and opacity included; 4.5:1, or 3:1 for large text (color.md) | Background found through DOM ancestors only. Text positioned over a sibling image is reported as if on the colour behind it; the capture decides |
-| placeholder-contrast | Placeholder colour on the field | |
+| contrast | Every visible text colour against the background composited through its ancestors, alpha and opacity included; 4.5:1, or 3:1 for large text (color.md). Each failure names a fix: the nearest passing colour (same hue and chroma, lightness moved) and a passing token of the same hue when one exists | Background found through DOM ancestors only. Text positioned over a sibling image is reported as if on the colour behind it; the capture decides |
+| placeholder-contrast | Placeholder colour on the field, with the same fix | |
+| direction | The page against the picked direction: faces, ground, palette and its mixes, accent budget, type sizes, spacing base, radii, shadows, motion, avoid list ([contract.md](contract.md)) | Only with `--direction`. Widest width only |
+| colour-vision | Two chromatic colours the page uses (fills, text, borders) that are clearly different with typical vision but nearly the same (dE under 0.04) under simulated protanopia, deuteranopia or tritanopia. Uncertain: it matters only if the two colours tell things apart | Full-severity dichromacy (Machado 2009); milder anomalous vision differs less |
 | overflow | The page scrolls sideways, and the outermost elements that cause it | |
 | clipped-text | Text cut off or ellipsised by its box, and whether a title or tooltip carries the full text | Intentional truncation in tables is fine when the full value is reachable |
 | target-size | Controls under 24x24 px (WCAG 2.5.8) that a 24 px square on their centre would overlap with another target. Inline links in sentences are exempt | |
@@ -66,7 +74,29 @@ The last section of evidence.md names entries from [patterns.md](patterns.md) th
 
 ## Planned colours
 
-Check token pairs while choosing them, before building: `python <skill>/scripts/atelier.py contrast "#141714" "#ff7a29" "#6b726b" "#ffffff"` prints each pair's ratio and whether it passes for text (4.5:1) or only for large text and UI (3:1). Do not write a contrast script of your own.
+Check token pairs while choosing them, before building: `python <skill>/scripts/atelier.py contrast "#141714" "#ff7a29" "#6b726b" "#ffffff"` prints each pair's ratio, whether it passes for text (4.5:1) or only for large text and UI (3:1), and for a failing pair the nearest colour that passes. Do not write a contrast script of your own.
+
+## Colour vision
+
+Status, chart and category colours must stay apart for people with colour-vision deficiency, and colour alone must never carry meaning (data-products.md). Check planned colours before building:
+
+```bash
+python <skill>/scripts/atelier.py vision ok=#30a46c warn=#f5a524 danger=#e5484d info=#0090ff
+```
+
+It prints each pair that merges under simulated protanopia, deuteranopia or tritanopia, and pairs that are close even with typical vision. A merging pair needs a second cue (icon, shape, label, position) or a lightness difference. After building, evidence.md's `colour-vision` rows check the colours the page actually uses, and `capture --vision` gives the reviewer screenshots under each simulation.
+
+## Measuring the references
+
+Capture each reference site with the same tool, so it is measured with the same instrument as the build:
+
+```bash
+python <skill>/scripts/atelier.py capture https://reference.example --out review/references/<name> --widths 1440 --tabs 0 --no-reduced-motion
+```
+
+`review/references/<name>/1440.png` is the reference capture for the sheet (use `--crop 900` for its first viewport), and its `evidence.json` holds its anatomy. Its findings are about someone else's site: ignore them. Then capture the build with `--references review/references/*/evidence.json`. evidence.md's "Against the references" table puts the two side by side: type sizes and the step between them, font families, painted colours and how many are chromatic, accent share and text coverage of the first viewport, how much it holds, button styles, corner radii, shadows, vertical gaps and their grid, line length, page height.
+
+It is an inventory, not a score. A note marks where the build sits outside the references' range ("11 type sizes, references 5-6"), which is a question for the reviewer's comparative review, never a defect by itself. Visual complexity is the best-supported of these signals; none of them says whether a page is good.
 
 ## Direction board
 
@@ -76,14 +106,14 @@ When a person will pick among three directions, render them before asking:
 python <skill>/scripts/atelier.py board review/directions.json --out review/directions
 ```
 
-`directions.json` is a list of objects: `name`, `concept`, `display` and `body` (font family names), `ground`, `ink`, `muted`, `accent` (hex), optional `sketch` (a small text layout sketch), `sample` (a line of real product copy), `action` (the primary action's label) and `recommended: true` on one. The board shows each direction in its own faces and colours, with the palette and a contrast pre-check (ink, muted and accent on ground; text on accent). Fonts come from Google Fonts unless `--offline`; any face that did not load is marked on the board, so a fallback is never mistaken for the choice.
+`directions.json` is a list of objects: `name`, `concept`, `display` and `body` (font family names), `ground`, `ink`, `muted`, `accent` (hex), optional `sketch` (a small text layout sketch), `sample` (a line of real product copy), `action` (the primary action's label) and `recommended: true` on one. Add each direction's stances (accent budget, type sizes, radii, shadows, motion, avoid list; [contract.md](contract.md)) now: the board shows them under the palette, and once one direction is marked `"picked": true` the same file is the contract the build is checked against. The board shows each direction in its own faces and colours, with the palette and a contrast pre-check (ink, muted and accent on ground; text on accent). Fonts come from Google Fonts unless `--offline`; any face that did not load is marked on the board, so a fallback is never mistaken for the choice.
 
 Fix any FAIL before presenting, or present it with the fix named. Open `board.png`, check it, and show it alongside the written directions. Unattended runs can skip the board.
 
 ## Comparison sheets
 
 ```bash
-python <skill>/scripts/atelier.py sheet review/pass2/1440.png review/references/site-a-1.png \
+python <skill>/scripts/atelier.py sheet review/pass2/1440.png review/references/site-a/1440.png \
   --labels "Build,Reference A" --crop 900 --out review/pass2/vs-references.png
 ```
 
@@ -100,7 +130,7 @@ The model drifts toward the same palette and faces across unrelated projects (va
 
 ## Drift from DESIGN.md
 
-When refining a page whose direction is recorded, capture it before changing anything (`--out review/pass0`). Off-token colours and the type inventory show where the code has drifted from the recorded system. Report the drift (design-md.md); fix it only when asked.
+When refining a page whose direction is recorded, capture it before changing anything (`--out review/pass0`). Off-token colours and the type inventory show where the code has drifted from the recorded system; when DESIGN.md names a direction contract, add `--direction` with it and the conformance table shows the drift aspect by aspect. Report the drift (design-md.md); fix it only when asked.
 
 ## Resuming a run
 
@@ -118,4 +148,4 @@ On `/atelier` with an existing `review/STATE.md`, read it and the files it names
 
 ## Other browser tools
 
-When Python Playwright is not available but `/browse`, `playwright-cli` or a Playwright MCP can run JavaScript: capture as usual, then at each width evaluate the contents of `scripts/measure.js` followed by `atelierMeasure()`, save each result as `measure-<width>.json`, and run `python <skill>/scripts/atelier.py report review/pass1/measure-*.json --out review/pass1`. This gives the same evidence.md without the keyboard probe and pseudo-locale pass; say so in the report. If no tool can run JavaScript, contrast is "not measured", as critique.md describes.
+When Python Playwright is not available but `/browse`, `playwright-cli` or a Playwright MCP can run JavaScript: capture as usual, then at each width evaluate the contents of `scripts/measure.js` followed by `atelierMeasure()`, save each result as `measure-<width>.json`, and run `python <skill>/scripts/atelier.py report review/pass1/measure-*.json --out review/pass1` (with `--direction` and `--references` as for capture). This gives the same evidence.md without the keyboard probe, pseudo-locale and vision passes; say so in the report. If no tool can run JavaScript, contrast is "not measured", as critique.md describes.

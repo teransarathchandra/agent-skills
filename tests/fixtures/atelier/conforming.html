@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbour ledger</title>
+<style>
+  /* Conforms to the picked direction in directions.json: two faces, four sizes, an 8px rhythm, square or 4px corners, no shadows, no motion. */
+  :root { --ground: #f4f1ea; --ink: #1d1f1c; --muted: #555a52; --accent: #b4441c; --rule: #d8d2c4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 48px 64px; background: var(--ground); color: var(--ink); font: 16px/1.5 Verdana, sans-serif; }
+  h1, h2 { font-family: Georgia, serif; font-weight: 400; margin: 0 0 24px; }
+  h1 { font-size: 40px; line-height: 1.2; }
+  h2 { font-size: 24px; line-height: 1.25; margin-bottom: 8px; }
+  p { margin: 0 0 16px; max-width: 60ch; }
+  .label { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  section { border-top: 1px solid var(--rule); padding-top: 16px; margin-bottom: 32px; }
+  .actions { margin-top: 16px; }
+  button { font: inherit; font-weight: 700; background: var(--accent); color: #ffffff; border: 0; border-radius: 4px; padding: 8px 16px; }
+  a { color: var(--ink); }
+</style>
+</head>
+<body>
+  <header>
+    <p class="label">Harbour office</p>
+    <h1>Berths and tides, ruled and recorded</h1>
+    <p>Every vessel that enters is written down once, in order, with the hour of the tide it came in on and the berth it was given.</p>
+    <div class="actions"><button type="button">Record an arrival</button></div>
+  </header>
+  <main>
+    <section>
+      <p class="label">Today</p>
+      <h2>Arrivals</h2>
+      <p>Three vessels are expected before the evening tide. The ledger lists them by the hour they are due, not by size.</p>
+    </section>
+    <section>
+      <p class="label">Berths</p>
+      <h2>Open berths</h2>
+      <p>Berths four and seven are free. Read the <a href="#rules">harbour rules</a> before assigning a berth to a vessel over thirty metres.</p>
+    </section>
+    <section>
+      <p class="label">Tides</p>
+      <h2>Tide table</h2>
+      <p>High water at 06:12 and 18:40. Low water at 00:05 and 12:26.</p>
+    </section>
+    <section id="rules">
+      <p class="label">Rules</p>
+      <h2>Harbour rules</h2>
+      <p>Speed inside the breakwater is limited to four knots.</p>
+    </section>
+  </main>
+</body>
+</html>
