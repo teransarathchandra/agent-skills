@@ -1,0 +1,71 @@
+"""Structure and regression checks for skills/atelier (each found by a review or a validation run)."""
+import re
+import unittest
+from pathlib import Path
+
+SKILL = Path(__file__).resolve().parent.parent / "skills" / "atelier"
+FIELDS = ["Looks like", "Why it reads generic", "Problem when", "Instead", "Justified when"]
+
+
+def read(rel: str) -> str:
+    return (SKILL / rel).read_text(encoding="utf-8")
+
+
+class AtelierStructure(unittest.TestCase):
+    def test_user_invoked_only(self):
+        front = read("SKILL.md").split("---")[1]
+        self.assertIn("disable-model-invocation: true", front)
+
+    def test_skill_md_stays_short(self):
+        self.assertLessEqual(len(read("SKILL.md").splitlines()), 150)
+
+    def test_every_reference_is_named_and_present(self):
+        named = set(re.findall(r"references/([\w-]+\.md)", read("SKILL.md")))
+        present = {p.name for p in (SKILL / "references").glob("*.md")}
+        self.assertEqual(named, present)
+        for name in present:
+            self.assertLessEqual(len(read(f"references/{name}").splitlines()), 250, name)
+
+    def test_required_phrases(self):
+        for rel, phrase in {"references/critique.md": "not captured",
+                            "references/design-md.md": "## Atelier direction",
+                            "references/product.md": "preserve"}.items():
+            self.assertIn(phrase, read(rel), rel)
+
+    def test_patterns_have_all_five_fields(self):
+        entries = [e for e in re.split(r"\n## ", read("references/patterns.md"))[1:]
+                   if not e.startswith("Contents")]
+        self.assertGreaterEqual(len(entries), 16)
+        for entry in entries:
+            for field in FIELDS:
+                self.assertIn(field, entry, entry.splitlines()[0])
+
+
+class AtelierRegressions(unittest.TestCase):
+    def test_review_fixes(self):
+        skill, readme = read("SKILL.md"), read("README.md")
+        self.assertIn("Refining with a person present", skill)
+        self.assertNotIn("Where DESIGN.md conflicts", skill)  # the rule lives in design-md.md only
+        self.assertIn("contrast ratios", skill)
+        self.assertIn("MSYS_NO_PATHCONV=1", readme)
+        self.assertNotIn('reduced_motion="reduce")', read("references/critique.md"))
+        refs = (read("references/direction.md") + read("references/color.md")).lower()
+        for word in ["harbour", "coastal hotel", "logistics console"]:  # validation scenarios
+            self.assertNotIn(word, refs)
+
+    def test_quality_round(self):
+        self.assertIn("Photo-led surfaces", read("references/imagery.md"))
+        self.assertIn("reference captures", read("references/critique.md"))
+        self.assertIn("Reference captures are mandatory", read("references/direction.md"))
+        self.assertIn("review/references/", read("SKILL.md"))
+        self.assertIn("## One section formula, repeated", read("references/patterns.md"))
+
+    def test_stack_round(self):
+        stack = read("references/stack.md")
+        for section in ["Install policy", "Platform first", "Headless primitives", "Effect libraries",
+                        "Default-theme tells", "Default kit for new apps and dashboards"]:
+            self.assertIn(section, stack)
+
+
+if __name__ == "__main__":
+    unittest.main()

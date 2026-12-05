@@ -1,0 +1,102 @@
+---
+name: atelier
+description: Use when you want an art-direction-first design workflow for a website, dashboard, web app or product UI. Understands the product, commits to a Direction Brief checked against live reference sites, defines a design system in the project's own stack, builds, inspects the rendered result in a browser, and runs an independent critique loop. Invoke with /atelier.
+license: MIT
+argument-hint: "<what to design or improve> [path or URL]"
+disable-model-invocation: true
+metadata:
+  author: teransarathchandra
+  version: "0.1.0"
+---
+
+# Atelier
+
+Work the way a strong design team works: understand the product, decide what it should look and feel like and why, build that decision in the project's own code, then look at what actually rendered and judge it with fresh eyes.
+
+Three convictions run through everything below.
+
+- **Judgment over rules.** Nothing here is banned. Every familiar pattern (a centred hero, cards, Inter, a gradient) is either justified by this product's direction or it is a default nobody chose. The failure is the unconsidered default, and the accumulation of them.
+- **Direction before code.** No markup, tokens or component work until a Direction Brief exists and, when a person is present, they have picked it.
+- **Evidence over self-assessment.** A design is judged from rendered screenshots, not from the code or from memory of writing it. Compiling is not quality. Never describe a screenshot you did not capture.
+
+The goal is not "premium". It is an interface that could only belong to this product, made with the care of an exceptional team. A logistics console and a boutique hotel should not share a skeleton, a type pairing or a palette family.
+
+## Workflow
+
+### 1. Inspect
+
+Read before proposing anything: the request, README, routes, components, styles, tokens, Tailwind or theme config, fonts, assets, and any `PRODUCT.md`, `DESIGN.md`, brand guide or screenshots. If the app runs, run it and look. Load [references/product.md](references/product.md) to establish what the product is, who uses it, the surface type, and what must be preserved.
+
+Ask the user only what would materially change the design and cannot be found (when unattended, assume instead; see below). State everything else as an assumption they can correct.
+
+### 2. Direction
+
+Load [references/direction.md](references/direction.md). Write the Direction Brief: concept, references translated into principles, personality and its avoid-list, a signature idea only if it strengthens the product, rationale.
+
+Before building, capture at least two excellent live reference sites into `review/references/` (required; see direction.md). They are the bar the critique holds the build against. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
+
+- **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), recommend one, and wait for their pick.
+- **Unattended:** see [Unattended runs](#unattended-runs).
+- **Refining an established product:** follow product.md's brand rules; the brief articulates the existing identity.
+- **Refining with a person present:** the three directions keep the existing concept and brand and differ only in how they execute it (emphasis, layout, density). Never offer a replacement identity unless a redesign was requested.
+
+A global taste preference from the user's own instructions applies where it fits the product. It never turns a dashboard or a developer tool into a luxury site.
+
+### 3. System
+
+Define the design language in the project's own mechanism (CSS custom properties, Tailwind theme, existing token files). Extend a mature system; never replace it silently. Load as needed:
+
+| Decision | Reference |
+|---|---|
+| Type families, scale, numerals, measure | [references/typography.md](references/typography.md) |
+| Palette, semantic tokens, surfaces, contrast, dark mode | [references/color.md](references/color.md) |
+| Grid, spacing rhythm, density, responsive composition | [references/composition.md](references/composition.md) |
+| Component language, states, focus, shape, depth | [references/components.md](references/components.md) |
+| Motion, feedback, timing, reduced motion | [references/interaction.md](references/interaction.md) |
+| Photography, illustration, diagrams, placeholders, licensing | [references/imagery.md](references/imagery.md) |
+| Dashboards, tables, charts, operational tools | [references/data-products.md](references/data-products.md) |
+| Framework, component libraries, install policy, default-theme tells | [references/stack.md](references/stack.md) |
+
+### 4. Compose
+
+Decide page structure from the content and the user's task: what they see first, how they scan, where they act, what follows. Choose each section's form for what it carries. A familiar template structure is fine when it genuinely fits; say why. Before building, scan [references/patterns.md](references/patterns.md) for the defaults this plan is drifting into.
+
+### 5. Implement
+
+Build in the existing framework and conventions. Preserve business logic, routes, data flow and working behaviour. Use mature libraries for hard behaviour (pickers, comboboxes, dialogs, toasts, tables) and restyle them to the brief; dependency rules and the install policy are in stack.md. Real content only: no invented testimonials, metrics, customer logos or capabilities. Sample content (example rows, a placeholder quote) is fine when it is marked as sample on the page. Accessibility is never traded for decoration.
+
+### 6. Render
+
+Run the result and capture it. Use the first tool that works: the gstack `/browse` skill, then `playwright-cli`, then Python Playwright. Capture 1440, 1024 and 390 wide (adjust when the product targets other sizes), full page, after motion settles. Open every capture and confirm it shows what its name says. Compute the contrast ratios of the key text and control pairs from the computed colours in the browser and pass the numbers to the reviewer; a reviewer cannot measure contrast from a screenshot. Also exercise key states: hover, focus, open menus, empty, error, loading. If no browser works, say so plainly and mark visual review as not done.
+
+### 7. Critique and improve
+
+Load [references/critique.md](references/critique.md). Hand the captures and the Direction Brief to a fresh, read-only reviewer subagent that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, then a final verification review of the end state, as critique.md defines. Never make changes just to fill a pass. Keep the change log.
+
+### 8. Record and report
+
+Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md so the next page inherits this language. Then report:
+
+- the direction and why;
+- what was built or changed;
+- what the critique found and what changed in each pass;
+- the capture file paths;
+- what was not verified, and remaining limitations.
+
+## Existing project memory
+
+- `PRODUCT.md` (from Impeccable or a team) is product truth. Read it; do not overwrite it.
+- `DESIGN.md` may belong to another tool or a team. Read it first. When its decisions bind, how to handle conflicts, and how to edit it are all defined in [references/design-md.md](references/design-md.md).
+
+## Unattended runs
+
+A run is unattended when it is non-interactive (print/`-p` mode, a batch, a scheduled job) or there is no tool or person to answer a question. Unattended, this section overrides any instruction (including the user's own) to wait for a pick or an answer:
+
+- Develop the three directions internally, choose the strongest for this product, state the choice and why in one paragraph, and proceed.
+- Where you would ask, make the most reasonable assumption and list it in the report.
+
+## Scope
+
+- A single component or small fix inside an established surface inherits that surface. Skip the three-direction step; articulate the existing direction in two lines and work inside it.
+- New surfaces, new products and requested redesigns get the full workflow.
+- Other design skills may be installed. Atelier does not depend on them. If the user names one, defer to it for that step.

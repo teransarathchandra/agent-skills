@@ -9,7 +9,7 @@
     {
       "name": "teran-skills",
       "source": "./",
-      "description": "Agent skills for real work: PR review with Jira context, public-safe skill sanitizing, and an evidence-based job application assistant.",
+      "description": "Agent skills for real work: PR review with Jira context, public-safe skill sanitizing, an evidence-based job application assistant, and an art-direction-first design workflow.",
       "category": "engineering",
       "tags": [
         "code-review",

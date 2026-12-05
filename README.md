@@ -31,7 +31,7 @@
 
 | | |
 |---|---|
-| **[Skills](#skills)** | Three plain-Markdown skills in the open [Agent Skills](https://agentskills.io) format: PR review with ticket context, public-safe sanitizing, and a job application assistant. They work in Claude Code and in any agent that reads `SKILL.md`. |
+| **[Skills](#skills)** | Four plain-Markdown skills in the open [Agent Skills](https://agentskills.io) format: PR review with ticket context, public-safe sanitizing, a job application assistant, and an art-direction-first design workflow. They work in Claude Code and in any agent that reads `SKILL.md`. |
 | **[Agentic workflow](#agentic-workflow)** | A Claude Code setup you install with one paste: `/kickoff` for any project, 14 project kits, two interface mods, freelance and builder kits, and token-saving defaults. |
 
 ## Quick start
@@ -74,6 +74,7 @@ An agent with no guidance reviews a PR by skimming the diff, rewrites a CV with 
 | [`pr-review-with-ticket-context`](skills/pr-review-with-ticket-context/SKILL.md) | Reviews a pull request against its Jira ticket, finds the real root cause, and reports issues in the changed files and gaps outside the PR. | "Review PR 123 for ABC-456." |
 | [`sanitize-skill-for-public`](skills/sanitize-skill-for-public/SKILL.md) | Turns a skill, prompt or notes written for private or work use into a fictional, public-safe copy, and proves it is clean with a scan. Never publishes. | "Make this skill safe to publish." |
 | [`job-application-assistant`](skills/job-application-assistant/SKILL.md) | Builds an ATS-safe CV for any role from your real evidence, tailors it and a cover letter to each ad, flags scam ads, fills applications to their review page and submits only the batches you approve. Covers layoffs (including visa grace periods) and home-country or abroad searches. LinkedIn automation is opt-in only. | "Rebuild my CV for ATS and write a cover letter for this ad." |
+| [`atelier`](skills/atelier/SKILL.md) | Designs a website, dashboard or app UI like a design team: reads the product, writes a Direction Brief checked against live reference sites, builds in your stack with mature UI libraries restyled to the brief, screenshots the result and runs an independent critique loop. Runs only when you type the command. [How it was tested](docs/atelier/VALIDATION.md). | `/teran-skills:atelier Design the homepage for this hotel` |
 
 Ask in plain words: the agent loads a skill from its description, so no command is needed. In Claude Code you can also run one by name, for example `/teran-skills:pr-review-with-ticket-context`.
 
