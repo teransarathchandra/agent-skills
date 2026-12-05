@@ -37,7 +37,7 @@ This is the one place these thresholds are defined; other references point here.
 
 ## Dark and light
 
-When both are needed, define both through the same tokens. Dark mode is not inverted light mode: lift surface lightness for elevation instead of shadows, reduce saturation of accents slightly, avoid pure black grounds under long-reading text, and re-check every contrast pair.
+When both are needed, define both through the same tokens. Dark mode is not inverted light mode: lift surface lightness for elevation instead of shadows, reduce saturation of accents slightly, avoid pure black grounds under long-reading text, and re-check every contrast pair. Declare the dark colours in the contract's `schemes` (contract.md) and capture with `--scheme dark`, so the dark theme is measured, not assumed.
 
 ## Effects
 
@@ -49,4 +49,4 @@ Gradients, textures, grain and transparency are materials. Use them when the con
 - State colours are distinguishable from each other and from the accent, including for common colour-vision deficiencies (check in greyscale as a quick proxy).
 - Computed contrast meets the thresholds above for body, muted text, placeholders, buttons and focus rings (evidence.md's contrast table lists every rendered pair, lowest first).
 - No off-token colours in evidence.md that the system did not intend, and no browser-default colours.
-- Both themes, if shipped, were captured and checked.
+- Both themes, if shipped, were captured (`--scheme dark`) and checked.

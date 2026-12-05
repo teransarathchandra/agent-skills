@@ -7,7 +7,7 @@ argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Atelier
@@ -26,7 +26,7 @@ The goal is not "premium". It is an interface that could only belong to this pro
 
 ### 1. Inspect
 
-Read before proposing anything: the request, README, routes, components, styles, tokens, Tailwind or theme config, fonts, assets, and any `PRODUCT.md`, `DESIGN.md`, brand guide or screenshots. If the app runs, run it and look. Load [references/product.md](references/product.md) to establish what the product is, who uses it, the surface type, and what must be preserved.
+Read before proposing anything: the request, README, routes, components, styles, tokens, Tailwind or theme config, fonts, assets, and any `PRODUCT.md`, `DESIGN.md`, brand guide or screenshots. If the app runs, run it and look. When refining an existing product with several routes, survey a handful of them first (`atelier.py survey`, [references/survey.md](references/survey.md)) to see the language the product actually has. Load [references/product.md](references/product.md) to establish what the product is, who uses it, the surface type, and what must be preserved.
 
 Ask the user only what would materially change the design and cannot be found (when unattended, assume instead; see below). State everything else as an assumption they can correct.
 
@@ -38,7 +38,7 @@ Load [references/direction.md](references/direction.md). Write the Direction Bri
 
 Before building, capture at least two excellent live reference sites into `review/references/` with `atelier.py capture` (required; see direction.md), so each is both a screenshot and a measured anatomy. They are the bar the critique holds the build against. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
 
-Write the directions to `review/directions.json` with each one's measurable stances (faces, palette, accent budget, type sizes, spacing base, radii, shadows, motion, avoid and embrace lists; [references/contract.md](references/contract.md)), and mark the chosen one `"picked": true`. That entry is the direction contract: from step 6 on, every capture checks the build against it.
+Write the directions to `review/directions.json` with each one's measurable stances (faces, palette, accent budget, type sizes, button styles, spacing base, radii, shadows, motion, avoid and embrace lists, and dark-theme colours when the product has one; [references/contract.md](references/contract.md)), and mark the chosen one `"picked": true`. That entry is the direction contract: from step 6 on, every capture checks the build against it.
 
 - **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), rendered as a direction board with contrast pre-checks (evidence.md), recommend one, and wait for their pick.
 - **Unattended:** see [Unattended runs](#unattended-runs).
@@ -65,6 +65,7 @@ Define the design language in the project's own mechanism (CSS custom properties
 | Framework, component libraries, install policy, default-theme tells | [references/stack.md](references/stack.md) |
 | Capture, measurement, references, colour vision, direction board, sheets, ledger, resuming | [references/evidence.md](references/evidence.md) |
 | The direction contract: fields, checks, writing one | [references/contract.md](references/contract.md) |
+| Several routes, dark themes, signed-in pages | [references/survey.md](references/survey.md) |
 
 ### 4. Compose
 
@@ -76,7 +77,7 @@ Build in the existing framework and conventions. Preserve business logic, routes
 
 ### 6. Render
 
-Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN`, adding `--direction review/directions.json` when the contract exists and `--references review/references/*/evidence.json` when reference captures do (details and flags in [references/evidence.md](references/evidence.md); add `--vision` when status or chart colours carry meaning). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, hover, focus, empty, error, loading), and writes `evidence.md`: computed contrast (each failure with a passing fix), focus, overflow, clipped text, target sizes, names, token adherence, colour-vision collisions, runtime errors, pattern questions, the build's conformance to its direction contract, and its anatomy beside the references'. Add `--pseudo-locale` for any surface that will be translated. Open every capture and confirm it shows what its name says.
+Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN`, adding `--direction review/directions.json` when the contract exists and `--references review/references/*/evidence.json` when reference captures do (details and flags in [references/evidence.md](references/evidence.md); add `--vision` when status or chart colours carry meaning). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, hover, focus, empty, error, loading), and writes `evidence.md`: computed contrast (each failure with a passing fix), focus, overflow, clipped text, target sizes, names, token adherence, colour-vision collisions, runtime errors, pattern questions, the build's conformance to its direction contract, and its anatomy beside the references'. Add `--pseudo-locale` for any surface that will be translated. When the product has a dark theme, capture it too (`--scheme dark`, plus the hook its theme switch needs; survey.md). Open every capture and confirm it shows what its name says.
 
 Thresholds: at least 4.5:1 for body and essential UI text, placeholders included; at least 3:1 for large text, icons, input borders, chart marks and focus indicators (details in color.md). A reviewer cannot measure contrast from a screenshot, so the contrast ratios come from evidence.md. Without Python Playwright, capture with the gstack `/browse` skill or `playwright-cli` and run `scripts/measure.js` through it (evidence.md, "Other browser tools"). If no browser works, say so plainly and mark visual review as not done.
 
@@ -86,7 +87,7 @@ Load [references/critique.md](references/critique.md). Hand the captures, `evide
 
 ### 8. Record and report
 
-Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language, including where the direction contract is kept so the next run can check against it. If the user keeps the ledger, record the final pass in it. Then report:
+When the work touched more than one route, or a shared component or token, run `atelier.py survey` over the product's main routes and resolve its findings across routes (survey.md). Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language, including where the direction contract is kept so the next run can check against it. If the user keeps the ledger, record the final pass in it. Then report:
 
 - the direction and why;
 - what was built or changed;

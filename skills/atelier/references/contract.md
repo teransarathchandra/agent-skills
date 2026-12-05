@@ -7,6 +7,8 @@ A Direction Brief says what the design should be; the contract says it in a form
 - Where it lives
 - Fields
 - What is checked
+- Colour schemes
+- Across routes
 - Writing a good contract
 - Limits
 
@@ -33,9 +35,11 @@ python <skill>/scripts/atelier.py capture <url> --out review/pass1 --direction r
 | `accent_budget` | `0.05` | Most of the first viewport the accent may paint, as a share (fills, not accent text) |
 | `type_sizes_max` | `5` | Most distinct font sizes on the page |
 | `spacing_base` | `8` | Vertical gaps between stacked blocks should be multiples of this |
+| `controls_max` | `3` | Most distinct button styles (fill, text colour, corners, border, size, weight, height) on a page, and across a product in a survey |
 | `radii` | `[0, 4, "pill"]` | Allowed rounded corners in px, plus `"pill"`. Every corner of a box is checked. Square corners are always allowed |
 | `shadows` | `"none"` | `none`, `subtle` (no blur over 24px, offset over 16px or coloured glow) or `any`. Covers `box-shadow`, `filter: drop-shadow()` and `text-shadow` |
 | `motion` | `"feedback"` | `none` (no CSS animation), `feedback` (at most three animated elements: spinners, progress) or `expressive` |
+| `schemes` | `{"dark": {"ground": "#15171a", "ink": "#e8e4da"}}` | Colour overrides per scheme (`light`, `dark`); see [Colour schemes](#colour-schemes) |
 | `avoid` | `["equal-cards", "glass"]` | Pattern ids the brief rejects |
 | `embrace` | `["tracked-labels"]` | Pattern ids the brief chose; their pattern questions are struck |
 | `picked` | `true` | Marks the chosen direction in a list |
@@ -56,15 +60,33 @@ evidence.md gains a "Direction conformance" table (declared, rendered, result) a
 | Colour token | a `colours` entry names a custom property that is not on `:root` | uncertain |
 | Accent budget | accent fills more of the first viewport than the budget | measured |
 | Type sizes | more distinct sizes than allowed | measured |
+| Button styles | more distinct button styles than `controls_max` | measured |
 | Spacing | over 20% of at least five vertical gaps are off the base | uncertain |
 | Radii | a rounded corner not in the list, on any of a box's four corners | measured |
 | Shadows | any box, drop or text shadow under `none`; a heavy or coloured one under `subtle`; one finding per kind | measured |
 | Motion | any animation under `none` (measured); more than three under `feedback` (uncertain) | as stated |
 | Avoid | a pattern the brief rejects shows on the page | uncertain, as pattern signals are |
+| Scheme | captured in a scheme the contract overrides, the page still shows the shared ground: one finding, and the colours are not checked (instead of every light colour reported as off) | measured |
 
 Declared colours that merge under simulated colour-vision deficiency get a "check" row (evidence.md, "Colour vision").
 
 A `direction` finding is handled like any other: measured ones are fixed or explained in the report, uncertain ones are confirmed in the capture first. Sometimes the build is right and the contract is wrong (the brief allowed one radius, and a second one earns its place). Then change the contract and say why in the change log, rather than leaving a finding to be ignored. Never loosen a contract only to clear findings.
+
+## Colour schemes
+
+A product with a dark theme declares it once, as colour overrides on the same direction:
+
+```json
+"schemes": {"dark": {"ground": "#15171a", "ink": "#e8e4da", "muted": "#9a9d96", "accent": "#e07a4f", "colours": {"rule": "#2a2d31"}}}
+```
+
+Only colours can change per scheme: the role colours and `colours` (merged with the shared ones). Faces, budgets, radii and stances are the direction itself, so a dark theme that needs another face or more sizes is a different direction. A key that cannot change per scheme stops the run, with a suggestion when it looks like a typo.
+
+`capture --scheme dark` checks the page against the dark colours; `survey` covers the light scheme and every declared scheme by default. Dark themes switched by a class or a stored setting need a hook (survey.md, "Themes"); without one, the tool reports that the theme did not render rather than a palette of off-colour findings.
+
+## Across routes
+
+On one page a budget can hold while the product breaks it: four pages with four sizes each can still use eleven sizes in all. `survey` checks `type_sizes_max` and `controls_max` on the union of routes (survey.md). Write those budgets for the product, not for the busiest page.
 
 ## Writing a good contract
 
@@ -80,3 +102,4 @@ A `direction` finding is handled like any other: measured ones are fixed or expl
 - Spacing reads gaps between stacked siblings, not padding or horizontal gaps.
 - Faces are read from each element's first declared family, and "loaded" means the page's `document.fonts` loaded it. A face installed on the capturing machine but not served as a web font is reported as a fallback, because visitors will not have it; system faces (Georgia, Verdana, system-ui) are exempt.
 - Everything is measured at the widest captured width; responsive variants are judged from the captures.
+- A button style is a signature of its rendered fill, text colour, corners, border, font size and weight, and height (rounded to 4px). Hover and focus styles are not part of it; a disabled button is not counted.

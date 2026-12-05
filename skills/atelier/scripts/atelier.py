@@ -9,6 +9,8 @@ Python 3.9+, standard library only. Playwright is needed only for commands that 
     python scripts/atelier.py ledger check --project NAME (--evidence FILE | --ground HEX --ink HEX [--accent HEX] [--display F] [--body F])
     python scripts/atelier.py ledger add --project NAME --evidence FILE [--init]
     python scripts/atelier.py capture <url> --out review/pass2 --direction review/directions.json --references review/references/*/evidence.json
+    python scripts/atelier.py survey <url> --out review/survey --routes /pricing /docs [--discover] [--direction review/directions.json]
+    python scripts/atelier.py capture <url> --out review/pass2-dark --scheme dark [--dark-class dark] [--storage-state auth.json]
     python scripts/atelier.py contrast "#141714" "#ff7a29" ["#6b726b" "#ffffff" ...]
     python scripts/atelier.py vision ok=#30a46c danger=#e5484d [...]
     python scripts/atelier.py board directions.json --out review/directions
@@ -27,8 +29,10 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import tempfile
+import urllib.parse
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -738,8 +742,11 @@ DIRECTION_ROLES = ("ground", "ink", "muted", "accent", "on_accent")
 DIRECTION_KEYS = set(DIRECTION_ROLES) | {
     "name", "concept", "display", "body", "mono", "extra_faces", "colours", "accent_budget", "type_sizes_max",
     "spacing_base", "radii", "shadows", "motion", "avoid", "embrace", "picked", "recommended", "sketch", "sample",
-    "action", "references", "notes",
+    "action", "references", "notes", "controls_max", "schemes",
 }
+SCHEMES = ("light", "dark")
+# What a colour scheme may override: colour only. Faces, budgets and stances are shared by every theme.
+SCHEME_KEYS = set(DIRECTION_ROLES) | {"colours"}
 SHADOW_STANCES = ("none", "subtle", "any")
 MOTION_STANCES = ("none", "feedback", "expressive")
 
@@ -784,6 +791,32 @@ def _pattern_id(value: str) -> Optional[str]:
     return next((k for k, name in PATTERN_IDS.items() if name.lower() == v), None)
 
 
+def _colour_errors(d: Dict, label: str) -> List[str]:
+    """Role colours must be hex; extra colours hex or a custom property name. Shared by a direction and its schemes."""
+    errs = []
+    for k in DIRECTION_ROLES:
+        if d.get(k) and not _is_hex(d[k]):
+            errs.append(f"{label}: {k} must be a hex colour such as #1b1b1b, got {d[k]!r}")
+    colours = d.get("colours", {})
+    if not isinstance(colours, dict):
+        errs.append(f"{label}: colours must be an object of role: colour")
+    else:
+        for role, v in colours.items():
+            if not (_is_hex(v) or (isinstance(v, str) and v.startswith("--") and len(v) > 2)):
+                errs.append(f"{label}: colours.{role} must be hex or a custom property name such as --status-ok, got {v!r}")
+    return errs
+
+
+def for_scheme(d: Dict, scheme: Optional[str]) -> Dict:
+    """The direction as it applies under one colour scheme: its colour overrides laid over the shared direction."""
+    over = (d.get("schemes") or {}).get(scheme or "") or {}
+    if not over:
+        return d
+    merged = dict(d, **{k: v for k, v in over.items() if k != "colours"})
+    merged["colours"] = dict(d.get("colours") or {}, **(over.get("colours") or {}))
+    return merged
+
+
 def validate_direction(d: Dict) -> List[str]:
     """Every problem with one direction, so a typo can never silently switch a check off."""
     if not isinstance(d, dict):
@@ -793,28 +826,36 @@ def validate_direction(d: Dict) -> List[str]:
     for k in ("name", "ground", "ink"):
         if not d.get(k):
             errs.append(f"{label}: {k!r} is required")
-    for k in DIRECTION_ROLES:
-        if d.get(k) and not _is_hex(d[k]):
-            errs.append(f"{label}: {k} must be a hex colour such as #1b1b1b, got {d[k]!r}")
+    errs += _colour_errors(d, label)
     for k in ("display", "body", "mono"):
         if k in d and not isinstance(d[k], str):
             errs.append(f"{label}: {k} must be a font family name")
     if "extra_faces" in d and not (isinstance(d["extra_faces"], list) and all(isinstance(f, str) for f in d["extra_faces"])):
         errs.append(f"{label}: extra_faces must be a list of font family names")
-    colours = d.get("colours", {})
-    if not isinstance(colours, dict):
-        errs.append(f"{label}: colours must be an object of role: colour")
+    schemes = d.get("schemes", {})
+    if not isinstance(schemes, dict):
+        errs.append(f"{label}: schemes must be an object such as {{\"dark\": {{\"ground\": \"#101418\", \"ink\": \"#e8e4da\"}}}}")
     else:
-        for role, v in colours.items():
-            if not (_is_hex(v) or (isinstance(v, str) and v.startswith("--") and len(v) > 2)):
-                errs.append(f"{label}: colours.{role} must be hex or a custom property name such as --status-ok, got {v!r}")
+        for name, over in schemes.items():
+            where = f"{label}: schemes.{name}"
+            if name not in SCHEMES:
+                errs.append(f"{where}: unknown scheme (known: {', '.join(SCHEMES)})")
+            elif not isinstance(over, dict) or not over:
+                errs.append(f"{where} must be an object of colour overrides")
+            else:
+                for k in over:
+                    if k not in SCHEME_KEYS:
+                        close = difflib.get_close_matches(k, sorted(SCHEME_KEYS), n=1, cutoff=0.8)
+                        errs.append(f"{where}: {k!r} cannot change per scheme; only colours can "
+                                    f"({', '.join(sorted(SCHEME_KEYS))})" + (f"; did you mean {close[0]!r}?" if close else ""))
+                errs += _colour_errors(over, where)
     if "accent_budget" in d:
         b = d["accent_budget"]
         if isinstance(b, bool) or not isinstance(b, (int, float)) or not 0 < b <= 1:
             errs.append(f"{label}: accent_budget is a share of the first viewport between 0 and 1, such as 0.08")
         elif not d.get("accent"):
             errs.append(f"{label}: accent_budget needs an accent colour")
-    for k, lo, hi in (("type_sizes_max", 1, 40), ("spacing_base", 2, 32)):
+    for k, lo, hi in (("type_sizes_max", 1, 40), ("spacing_base", 2, 32), ("controls_max", 1, 40)):
         if k in d and (isinstance(d[k], bool) or not isinstance(d[k], int) or not lo <= d[k] <= hi):
             errs.append(f"{label}: {k} must be a whole number from {lo} to {hi}")
     if "radii" in d:
@@ -928,8 +969,47 @@ def _shadow_parts(shadow: Dict) -> List[Tuple[float, float, float, Optional[str]
     return out
 
 
-def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tuple[str, str]]) -> Dict:
-    """Check one rendered viewport against the picked direction.
+def radius_allowed(key: str, allowed: Sequence) -> bool:
+    """A measured radius key ("0", "8", "pill") against the contract's list; square corners are always allowed."""
+    if key == "0":
+        return True
+    if key == "pill":
+        return "pill" in allowed
+    return any(abs(float(key) - n) <= 0.5 for n in allowed if n != "pill")
+
+
+def control_label(signature: str) -> str:
+    """'#b4441c|#ffffff|4|no border|16|700|40|none' -> 'fill #b4441c, text #ffffff, radius 4, no border, 16px/700, 40px tall'."""
+    parts = signature.split("|")
+    if len(parts) < 8:
+        return signature
+    fill, text, radius, border, size, weight, height, transform = parts[:8]
+    radius = "/".join(r if r == "pill" else f"{r}px" for r in radius.split())  # one value per distinct corner
+    return (f"fill {fill}, text {text}, radius {radius}, {border if border == 'no border' else 'border ' + border}, "
+            f"{size}px/{weight}, {height}px tall" + ("" if transform == "none" else f", {transform}"))
+
+
+def describe_controls(styles: Dict[str, Dict], top: int) -> str:
+    ranked = sorted(styles.items(), key=lambda kv: -kv[1].get("count", 0))[:top]
+    return "; ".join(f"{v.get('count', 0)}x {control_label(k)} e.g. {v.get('selector', '?')}" for k, v in ranked)
+
+
+def scheme_not_rendered(m: Dict, d: Dict, scheme: Optional[str]) -> Optional[str]:
+    """Why the page still shows the shared (light) theme when it was captured under a scheme the direction overrides."""
+    over = (d.get("schemes") or {}).get(scheme or "") or {}
+    if not over.get("ground"):
+        return None
+    shared, wanted = hex_to_rgb(d["ground"]), hex_to_rgb(over["ground"])
+    if delta_e(shared, wanted) <= 0.03:
+        return None
+    rendered = hex_to_rgb(m.get("ground", "#ffffff"))
+    if delta_e(rendered, shared) <= 0.03 and delta_e(rendered, wanted) > 0.03:
+        return f"the ground is {rgb_to_hex(rendered)}, the shared ground, not the {scheme} ground {rgb_to_hex(wanted)}"
+    return None
+
+
+def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tuple[str, str]], scheme: Optional[str] = None) -> Dict:
+    """Check one rendered viewport against the picked direction, under `scheme` when the page was captured in one.
 
     Returns rows ("declared X, rendered Y") for evidence.md, findings (check "direction"), the pattern questions
     left open, and those the direction embraced (struck)."""
@@ -942,6 +1022,7 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
     def find(rule: str, confidence: str, what: str, where: str = "", key: str = "") -> None:
         findings.append(_finding("direction", confidence, width, what, where, key=f"direction|{rule}|{key or where}"))
 
+    base, d = d, for_scheme(d, scheme)
     tokens = (m.get("tokens") or {}).get("colours") or {}
     vw, vh = m["viewport"]["width"], m["viewport"]["height"]
     anat = m.get("anatomy")
@@ -976,45 +1057,53 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
                      "fonts", key=f"extra|{fk}")
 
     # Colours: the ground, and every rendered colour against the declared palette and its mixes.
-    palette, missing = declared_colours(d, tokens)
-    for name in missing:
-        row("Colour token", name, "not found on :root", "not measured")
-        find("colour", "uncertain", f"colour {name} is not a custom property on :root; its uses could not be checked", "colours", key=f"token|{name}")
-    ground = rgb_to_hex(hex_to_rgb(m.get("ground", "#ffffff")))
-    ok_ground = delta_e(hex_to_rgb(ground), hex_to_rgb(palette["ground"])) <= 0.03
-    row("Ground", palette["ground"], ground, "ok" if ok_ground else "off")
-    if not ok_ground:
-        find("ground", "measured", f"the page's ground is {ground}; the direction's is {palette['ground']}", "ground")
-    used: Dict[str, Tuple[float, str, str]] = {}
-    for g in m.get("text", []):
-        w, kind, sel = used.get(g["fg"], (0.0, "text", g["selector"]))
-        used[g["fg"]] = (w + g["chars"] * 40, kind, sel)  # a character weighs about as much as 40px of fill
-    for f in m.get("fills", []):
-        if f["area"] >= 16:
-            w, kind, sel = used.get(f["colour"], (0.0, "background", f["selector"]))
-            used[f["colour"]] = (w + f["area"], kind, sel)
-    for b in m.get("borders", []):
-        w, kind, sel = used.get(b["colour"], (0.0, "border", b["selector"]))
-        used[b["colour"]] = (w + b["length"], kind, sel)
-    off = sorted(((w, c, kind, sel) for c, (w, kind, sel) in used.items() if not in_palette(c, list(palette.values()))), reverse=True)
-    row("Palette", ", ".join(f"{k} {v}" for k, v in palette.items()), f"{len(used)} colours rendered, {len(off)} outside it",
-        "ok" if not off else "off")
-    for _, colour, kind, sel in off[:8]:
-        find("colour", "measured", f"{kind} {colour} ({oklch_text(colour)}) is neither a direction colour nor a mix of two", sel, key=colour)
-    if d.get("accent_budget") is not None:
-        budget = float(d["accent_budget"])
-        if anat is None:
-            row("Accent budget", f"{budget * 100:.0f}% of the first viewport", "not in this measurement", "not measured")
-        else:
-            share = _share(anat.get("viewportFills") or {}, palette["accent"], float(vw * vh) or 1.0) or 0.0
-            row("Accent budget", f"at most {budget * 100:.0f}% of the first viewport", f"{share * 100:.1f}%", "ok" if share <= budget else "off")
-            if share > budget:
-                find("accent", "measured", f"accent {palette['accent']} fills {share * 100:.1f}% of the first viewport; "
-                     f"the direction's budget is {budget * 100:.0f}%", "first viewport")
-    collisions = vision_collisions([(v, k) for k, v in palette.items()])
-    if collisions:
-        row("Colour vision", "declared colours stay distinct",
-            "; ".join(f"{c['a_label']} and {c['b_label']} merge under {c['kind']}" for c in collisions), "check")
+    # When a scheme's theme never rendered (a class-based dark mode that was not switched on), say so once
+    # instead of reporting every light colour as off-palette.
+    missing_theme = scheme_not_rendered(m, base, scheme)
+    if missing_theme:
+        row("Colours", f"the {scheme} theme", missing_theme, "off")
+        find("scheme", "measured", f"the {scheme} theme did not render: {missing_theme}. Colours were not checked; "
+             "if the theme is switched by a class or a stored setting, capture with --dark-class or --dark-storage", "ground", key=scheme)
+    else:
+        palette, missing = declared_colours(d, tokens)
+        for name in missing:
+            row("Colour token", name, "not found on :root", "not measured")
+            find("colour", "uncertain", f"colour {name} is not a custom property on :root; its uses could not be checked", "colours", key=f"token|{name}")
+        ground = rgb_to_hex(hex_to_rgb(m.get("ground", "#ffffff")))
+        ok_ground = delta_e(hex_to_rgb(ground), hex_to_rgb(palette["ground"])) <= 0.03
+        row("Ground", palette["ground"], ground, "ok" if ok_ground else "off")
+        if not ok_ground:
+            find("ground", "measured", f"the page's ground is {ground}; the direction's is {palette['ground']}", "ground")
+        used: Dict[str, Tuple[float, str, str]] = {}
+        for g in m.get("text", []):
+            w, kind, sel = used.get(g["fg"], (0.0, "text", g["selector"]))
+            used[g["fg"]] = (w + g["chars"] * 40, kind, sel)  # a character weighs about as much as 40px of fill
+        for f in m.get("fills", []):
+            if f["area"] >= 16:
+                w, kind, sel = used.get(f["colour"], (0.0, "background", f["selector"]))
+                used[f["colour"]] = (w + f["area"], kind, sel)
+        for b in m.get("borders", []):
+            w, kind, sel = used.get(b["colour"], (0.0, "border", b["selector"]))
+            used[b["colour"]] = (w + b["length"], kind, sel)
+        off = sorted(((w, c, kind, sel) for c, (w, kind, sel) in used.items() if not in_palette(c, list(palette.values()))), reverse=True)
+        row("Palette", ", ".join(f"{k} {v}" for k, v in palette.items()), f"{len(used)} colours rendered, {len(off)} outside it",
+            "ok" if not off else "off")
+        for _, colour, kind, sel in off[:8]:
+            find("colour", "measured", f"{kind} {colour} ({oklch_text(colour)}) is neither a direction colour nor a mix of two", sel, key=colour)
+        if d.get("accent_budget") is not None:
+            budget = float(d["accent_budget"])
+            if anat is None:
+                row("Accent budget", f"{budget * 100:.0f}% of the first viewport", "not in this measurement", "not measured")
+            else:
+                share = _share(anat.get("viewportFills") or {}, palette["accent"], float(vw * vh) or 1.0) or 0.0
+                row("Accent budget", f"at most {budget * 100:.0f}% of the first viewport", f"{share * 100:.1f}%", "ok" if share <= budget else "off")
+                if share > budget:
+                    find("accent", "measured", f"accent {palette['accent']} fills {share * 100:.1f}% of the first viewport; "
+                         f"the direction's budget is {budget * 100:.0f}%", "first viewport")
+        collisions = vision_collisions([(v, k) for k, v in palette.items()])
+        if collisions:
+            row("Colour vision", "declared colours stay distinct",
+                "; ".join(f"{c['a_label']} and {c['b_label']} merge under {c['kind']}" for c in collisions), "check")
 
     # Type, spacing, shape, depth, motion.
     sizes = sorted({float(k.rsplit("|", 2)[1]) for k in (m.get("fonts") or {})})
@@ -1023,6 +1112,16 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
         row("Type sizes", f"at most {mx}", f"{len(sizes)}: {', '.join(f'{s:g}' for s in sizes)}", "ok" if len(sizes) <= mx else "off")
         if len(sizes) > mx:
             find("type-scale", "measured", f"{len(sizes)} distinct type sizes ({', '.join(f'{s:g}' for s in sizes)}); the direction allows {mx}", "fonts")
+    if d.get("controls_max"):
+        mx = d["controls_max"]
+        if anat is None:
+            row("Button styles", f"at most {mx}", "not in this measurement", "not measured")
+        else:
+            styles = anat.get("controls") or {}
+            row("Button styles", f"at most {mx}", str(len(styles)), "ok" if len(styles) <= mx else "off")
+            if len(styles) > mx:
+                find("controls", "measured", f"{len(styles)} distinct button styles ({describe_controls(styles, 4)}); the direction allows {mx}",
+                     "controls")
     if d.get("spacing_base"):
         base = d["spacing_base"]
         gaps = {int(g): n for g, n in ((anat or {}).get("gaps") or {}).items()}
@@ -1038,14 +1137,12 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
                      + ", ".join(f"{g}px x{n}" for n, g in offscale[:5]), "layout")
     if d.get("radii"):
         allowed_r = d["radii"]
-        nums = [v for v in allowed_r if v != "pill"]
         listed = ", ".join(str(v) for v in allowed_r)
         if anat is None:
             row("Corner radii", listed, "not in this measurement", "not measured")
         else:
             seen = anat.get("radii") or {}
-            bad = [(k, v) for k, v in seen.items() if k != "0" and not (
-                (k == "pill" and "pill" in allowed_r) or (k != "pill" and any(abs(float(k) - n) <= 0.5 for n in nums)))]
+            bad = [(k, v) for k, v in seen.items() if not radius_allowed(k, allowed_r)]
             row("Corner radii", listed + " (square corners always allowed)",
                 ", ".join(f"{k}{'' if k == 'pill' else 'px'} x{v['count']}" for k, v in sorted(seen.items())) or "none", "ok" if not bad else "off")
             for k, v in bad:
@@ -1093,14 +1190,16 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
     if avoid:
         row("Avoid list", ", ".join(sorted(avoid)), f"{len([f for f in findings if f['key'].startswith('direction|avoid|')])} shown", "ok"
             if not any(f["key"].startswith("direction|avoid|") for f in findings) else "off")
-    return {"name": d.get("name", ""), "rows": rows, "findings": findings, "questions": remaining, "embraced": embraced}
+    return {"name": d.get("name", ""), "scheme": scheme, "rows": rows, "findings": findings, "questions": remaining, "embraced": embraced}
 
 
 # --------------------------------------------------------------------------- evidence assembly
 
 def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List] = None, console: Optional[List[str]] = None,
                    pseudo: Optional[Dict[int, Dict]] = None, captures: Optional[Dict[str, str]] = None,
-                   direction: Optional[Dict] = None, references: Optional[Sequence[Tuple[str, Dict, int]]] = None) -> Dict:
+                   direction: Optional[Dict] = None, references: Optional[Sequence[Tuple[str, Dict, int]]] = None,
+                   scheme: Optional[str] = None, setup: Optional[List[str]] = None) -> Dict:
+    """`scheme` is the colour scheme the page was captured in; `setup` says how (theme hooks, a signed-in state), never secrets."""
     widths = sorted(viewports, reverse=True)
     widest = viewports[widths[0]]
     findings: List[Dict] = []
@@ -1108,7 +1207,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     questions = pattern_questions(widest, fp)
     conformance = None
     if direction is not None:
-        conformance = direction_conformance(widest, direction, widths[0], questions)
+        conformance = direction_conformance(widest, direction, widths[0], questions, scheme=scheme)
         findings += conformance.pop("findings")
         questions = conformance.pop("questions")
     findings += vision_findings(widest, widths[0])
@@ -1140,6 +1239,8 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         "target": target,
         "captured_at": _dt.datetime.now().replace(microsecond=0).isoformat(),
         "widths": widths,
+        "scheme": scheme,
+        "setup": setup or [],
         "captures": captures or {},
         "findings": sorted(merged.values(), key=lambda f: (order[f["confidence"]], f["check"])),
         "token_note": token_note,
@@ -1174,7 +1275,9 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
     uncertain = sum(f["confidence"] == "uncertain" for f in fnd)
     widest = ev["viewports"][str(ev["widths"][0])]
     lines = [f"# Atelier evidence: {ev['target']}", "",
-             f"Captured {ev['captured_at']} at {', '.join(map(str, ev['widths']))} wide.",
+             f"Captured {ev['captured_at']} at {', '.join(map(str, ev['widths']))} wide"
+             + (f", {ev['scheme']} colour scheme" if ev.get("scheme") else "")
+             + (f" ({'; '.join(_cell(x) for x in ev['setup'])})" if ev.get("setup") else "") + ".",
              "**measured** = computed from the rendered page (treat as fact). **uncertain** = a heuristic; confirm it in the capture. "
              "Pattern questions are prompts for the brief, never verdicts.", ""]
     if ev.get("captures"):
@@ -1506,18 +1609,22 @@ def _context_inputs(args) -> Tuple[Optional[Dict], Optional[List[Tuple[str, Dict
 def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_opts: Optional[Dict] = None) -> Dict:
     """Capture and measure one page in an open browser: each width, the focus probe, vision, states, pseudo-locale
     and reduced motion, as `args` asks. Returns the raw parts for build_evidence and the URL the first load landed on."""
-    ctx_opts = ctx_opts or {}
+    ctx_opts = dict(ctx_opts or {})
+    init = ctx_opts.pop("init_script", None)  # theme hooks run before the page's own scripts
     script = MEASURE_JS.read_text(encoding="utf-8")
     viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
-    landed = ""
+    landed, status = "", None
     for w in widths:
         ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
+        if init:
+            ctx.add_init_script(init)
         page = ctx.new_page()
         page.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:160]}"))
         page.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:160]}"))
         page.on("response", lambda r: r.status >= 400 and console.append(f"HTTP {r.status}: {r.url[-100:]}"))
-        page.goto(url, wait_until="load", timeout=args.timeout * 1000)
-        landed = landed or page.url
+        resp = page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+        if not landed:
+            landed, status = page.url, (resp.status if resp is not None else None)
         _settle(page, args.settle)
         shot = out / f"{w}.png"
         try:
@@ -1595,6 +1702,8 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     if not args.no_reduced_motion:
         w = max(widths)
         ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, reduced_motion="reduce", **ctx_opts)
+        if init:
+            ctx.add_init_script(init)
         page = ctx.new_page()
         page.goto(url, wait_until="load", timeout=args.timeout * 1000)
         _settle(page, 300)
@@ -1608,7 +1717,49 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             seen.add(c)
             unique.append(c)
     return {"viewports": viewports, "pseudo": pseudo, "captures": captures, "console": unique, "focus": focus,
-            "landed": landed or url}
+            "landed": landed or url, "status": status}
+
+
+def theme_setup(args, scheme: Optional[str]) -> Tuple[Dict, List[str]]:
+    """Browser context options for one colour scheme, and notes for evidence (what was set, never a value that could be secret).
+
+    `prefers-color-scheme` is emulated for the scheme. Many apps switch themes by a class on <html> or a stored setting
+    instead, so the --dark-* hooks run before the page's own scripts when the scheme is dark."""
+    opts: Dict = {}
+    notes: List[str] = []
+    js: List[str] = []
+    if scheme:
+        opts["color_scheme"] = scheme
+    if scheme == "dark":
+        for cls in args.dark_class or []:
+            js.append("(function (c) { var add = function () { if (document.documentElement) document.documentElement.classList.add(c); };"
+                      " add(); document.addEventListener('DOMContentLoaded', add); })(" + json.dumps(cls) + ");")
+            notes.append(f"class {cls} on <html>")
+        for kv in args.dark_storage or []:
+            key, _, value = kv.partition("=")
+            js.append("try { localStorage.setItem(" + json.dumps(key) + ", " + json.dumps(value) + "); } catch (e) {}")
+            notes.append(f"localStorage {key} set")
+        if args.dark_script:
+            js.append(Path(args.dark_script).read_text(encoding="utf-8"))
+            notes.append(f"init script {Path(args.dark_script).name}")
+    if getattr(args, "storage_state", None):
+        opts["storage_state"] = args.storage_state
+        notes.append("signed in with --storage-state")
+    if js:
+        opts["init_script"] = "\n".join(js)
+    return opts, notes
+
+
+def _check_setup(args, schemes: Sequence[Optional[str]]) -> None:
+    hooks = bool(args.dark_class or args.dark_storage or args.dark_script)
+    if hooks and "dark" not in schemes:
+        sys.exit("--dark-class, --dark-storage and --dark-script switch on a dark theme; use them with the dark scheme")
+    for kv in args.dark_storage or []:
+        if "=" not in kv or not kv.partition("=")[0]:
+            sys.exit(f"--dark-storage must look like KEY=VALUE, such as theme=dark; got {kv!r}")
+    for flag, path in (("--dark-script", args.dark_script), ("--storage-state", getattr(args, "storage_state", None))):
+        if path and not Path(path).is_file():
+            sys.exit(f"{flag}: no such file: {path}")
 
 
 def cmd_capture(args) -> int:
@@ -1619,15 +1770,19 @@ def cmd_capture(args) -> int:
             sys.exit(f"--state {name}: width {sw} is not in --widths {args.widths}")
         if name in RESERVED_STATES or name.startswith("vision-"):
             sys.exit(f"--state name {name!r} is reserved; choose another")
+    _check_setup(args, [args.scheme])
+    opts, setup = theme_setup(args, args.scheme)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     url = _url(args.target)
     with _playwright()() as p:
         browser = p.chromium.launch()
-        raw = capture_page(browser, url, out, args, widths)
+        raw = capture_page(browser, url, out, args, widths, opts)
         browser.close()
+    if raw["landed"].split("#")[0] != url.split("#")[0]:
+        setup = setup + [f"landed on {raw['landed']}"]
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
-                        captures=raw["captures"], direction=direction, references=references)
+                        captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup)
     return _write_evidence(ev, out, args.compare)
 
 
@@ -1646,6 +1801,367 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
     return 0
 
 
+# ---- survey: many routes, one product -------------------------------------------------------------------------------
+
+# Links a survey never follows: they can sign the session out or change data.
+DESTRUCTIVE = re.compile(r"log[-_]?out|sign[-_]?out|log[-_]?off|delete|remove|destroy|unsubscribe|deactivate|revoke|reset", re.I)
+PAGE_EXTENSIONS = ("", ".html", ".htm", ".php", ".asp", ".aspx")
+
+
+def _origin_root(url: str) -> Tuple[str, str]:
+    """(scheme://host, path prefix every same-site URL shares). A file:// site is the folder the first page is in."""
+    u = urllib.parse.urlsplit(url)
+    if u.scheme == "file":
+        return "file://", u.path.rsplit("/", 1)[0] + "/"
+    return f"{u.scheme}://{u.netloc}".lower(), "/"
+
+
+def same_site(url: str, start: str) -> bool:
+    origin, prefix = _origin_root(start)
+    u = urllib.parse.urlsplit(url)
+    here = "file://" if u.scheme == "file" else f"{u.scheme}://{u.netloc}".lower()
+    return here == origin and (u.path or "/").startswith(prefix)
+
+
+def _bare(url: str) -> str:
+    """The URL without its fragment (and with an empty path written as /)."""
+    u = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, ""))
+
+
+def resolve_routes(start: str, routes: Sequence[str]) -> List[str]:
+    """The start page, then each --routes entry: a path (/pricing, or docs/a.html for a local site) or a same-site URL."""
+    out = [_bare(start)]
+    file_site = start.startswith("file:")
+    for r in routes:
+        r = r.strip()
+        if not r:
+            continue
+        if re.match(r"^[a-zA-Z][\w+.-]*://", r):
+            url = r
+        else:
+            # On a local site "/a.html" means the site's folder, not the disk's root.
+            url = urllib.parse.urljoin(start, r.lstrip("/") if file_site else r)
+        if not same_site(url, start):
+            sys.exit(f"--routes {r}: not on the surveyed site ({_origin_root(start)[0]}); survey one site at a time")
+        url = _bare(url)
+        if url not in out:
+            out.append(url)
+    return out
+
+
+def discover_routes(start: str, hrefs: Iterable[str], limit: int) -> List[str]:
+    """Same-site page links in document order: no fragments or queries, no files, nothing that looks destructive."""
+    found: List[str] = []
+    for href in hrefs:
+        if len(found) >= limit:
+            break
+        try:
+            u = urllib.parse.urlsplit(urllib.parse.urljoin(start, href))
+        except ValueError:
+            continue
+        if u.scheme not in ("http", "https", "file"):
+            continue
+        url = urllib.parse.urlunsplit((u.scheme, u.netloc.lower(), u.path or "/", "", ""))  # path only: ?action=... is never followed
+        ext = os.path.splitext(u.path.rsplit("/", 1)[-1])[1].lower()
+        if (ext not in PAGE_EXTENSIONS or DESTRUCTIVE.search(urllib.parse.unquote(u.path))
+                or not same_site(url, start) or url == _bare(start) or url in found):
+            continue
+        found.append(url)
+    return found
+
+
+def route_label(url: str, start: str) -> str:
+    """How a route is shown: its path, or for a local site its path inside the site's folder."""
+    u = urllib.parse.urlsplit(url)
+    path = u.path or "/"
+    if u.scheme == "file":
+        path = "/" + path[len(_origin_root(start)[1]):]
+    return path + (f"?{u.query}" if u.query else "")
+
+
+def route_slug(label: str, taken: Iterable[str] = ()) -> str:
+    """A folder name for a route: lower-case letters, digits, - and _ only, so it can never leave --out."""
+    parts = [re.sub(r"[^a-z0-9_]+", "-", seg.lower()).strip("-") for seg in re.split(r"[/?&=]", re.sub(r"\.html?$", "", label))]
+    slug = "-".join(x for x in parts if x)[:60].strip("-") or "home"
+    taken = set(taken)
+    base, n = slug, 2
+    while slug in taken:
+        slug, n = f"{base}-{n}", n + 1
+    return slug
+
+
+def _routes_of(pages: Sequence[Dict]) -> str:
+    return ", ".join(sorted({pg["route"] for pg in pages}))
+
+
+def survey_summary(pages: Sequence[Dict], direction: Optional[Dict] = None) -> Dict:
+    """Aggregate per-route measurements into one product view, per colour scheme.
+
+    Each page is {"route", "scheme", "m": the widest measurement, "ev": its evidence}. Budgets that only add up
+    across a product (type sizes, button styles) are checked on the union of routes; one-off values are inventory,
+    not findings, because a home hero is always a one-off."""
+    findings: List[Dict] = []
+    schemes: Dict[str, Dict] = {}
+    for i, scheme in enumerate(dict.fromkeys(pg.get("scheme") or "" for pg in pages)):
+        group = [pg for pg in pages if (pg.get("scheme") or "") == scheme]
+        n = len(group)
+        # A scheme only changes colour (the contract allows nothing else), so sizes, shapes and button styles are
+        # budgeted and inventoried once, on the first scheme surveyed.
+        first = i == 0
+        unthemed = [pg["route"] for pg in group if any(f["key"].startswith("direction|scheme|") for f in pg["ev"].get("findings", []))]
+        if unthemed:
+            whole = len(unthemed) == n
+            findings.append(_finding("survey", "measured", None,
+                                     (f"the {scheme} theme did not render on any of the {n} routes" if whole
+                                      else f"the {scheme} theme did not render on {len(unthemed)} of {n} routes: {', '.join(unthemed)}")
+                                     + "; see a route's evidence.md for the ground it showed", scheme, key=f"survey|scheme|{scheme}"))
+            if whole:
+                schemes[scheme] = {"routes": n, "not_rendered": True, "budgets": [], "inventory": False, "sizes": [], "faces": [],
+                                   "radii": [], "controls": [], "shared": []}
+                continue
+        sizes: Dict[float, set] = {}
+        radii: Dict[str, Dict] = {}
+        controls: Dict[str, Dict] = {}
+        faces: Dict[str, set] = {}
+        shared: Dict[str, Dict] = {}
+        for pg in group:
+            m, route = pg["m"], pg["route"]
+            for k in (m.get("fonts") or {}):
+                family, size, _weight = k.rsplit("|", 2)
+                sizes.setdefault(float(size), set()).add(route)
+                faces.setdefault(family, set()).add(route)
+            anat = m.get("anatomy") or {}
+            for k, v in (anat.get("radii") or {}).items():
+                r = radii.setdefault(k, {"routes": set(), "count": 0, "selector": v.get("selector", "")})
+                r["routes"].add(route)
+                r["count"] += v.get("count", 0)
+            for k, v in (anat.get("controls") or {}).items():
+                c = controls.setdefault(k, {"routes": set(), "count": 0, "selector": v.get("selector", ""), "text": v.get("text", "")})
+                c["routes"].add(route)
+                c["count"] += v.get("count", 0)
+            for f in pg["ev"].get("findings", []):
+                s = shared.setdefault(f["key"], {"check": f["check"], "confidence": f["confidence"], "what": f["what"],
+                                                 "where": f.get("where", ""), "routes": set()})
+                s["routes"].add(route)
+        label = f" ({scheme})" if scheme else ""
+        rows: List[Dict] = []
+        d = for_scheme(direction, scheme or None) if direction and first else None
+        if d and d.get("type_sizes_max"):
+            mx = d["type_sizes_max"]
+            ok = len(sizes) <= mx
+            rows.append({"budget": "Type sizes", "declared": f"at most {mx}", "across": f"{len(sizes)} on {n} route(s)", "result": "ok" if ok else "off"})
+            if not ok:
+                spread = ", ".join(f"{s:g}px ({len(r)})" for s, r in sorted(sizes.items()))
+                findings.append(_finding("survey", "measured", None, f"{len(sizes)} distinct type sizes across {n} routes{label}; "
+                                         f"the direction allows {mx}. Size (routes): {spread}", "fonts", key=f"survey|type-sizes|{scheme}"))
+        if d and d.get("controls_max"):
+            mx = d["controls_max"]
+            ok = len(controls) <= mx
+            rows.append({"budget": "Button styles", "declared": f"at most {mx}", "across": f"{len(controls)} on {n} route(s)", "result": "ok" if ok else "off"})
+            if not ok:
+                findings.append(_finding("survey", "measured", None, f"{len(controls)} distinct button styles across {n} routes{label}; "
+                                         f"the direction allows {mx}. Most used: {describe_controls(controls, 3)}", "controls",
+                                         key=f"survey|controls|{scheme}"))
+        if d and d.get("radii"):
+            bad = sorted(k for k in radii if not radius_allowed(k, d["radii"]))
+            rows.append({"budget": "Corner radii", "declared": ", ".join(str(v) for v in d["radii"]),
+                         "across": ", ".join(sorted(radii, key=lambda k: (k == "pill", float(k) if k != "pill" else 0))) or "none",
+                         "result": "off" if bad else "ok"})
+        schemes[scheme] = {
+            "routes": n,
+            "not_rendered": False,
+            "inventory": first,
+            "budgets": rows,
+            "sizes": [{"size": s, "routes": sorted(r)} for s, r in sorted(sizes.items())],
+            "faces": [{"family": f, "routes": sorted(r)} for f, r in sorted(faces.items(), key=lambda kv: (-len(kv[1]), kv[0]))],
+            "radii": [{"radius": k, "count": v["count"], "routes": sorted(v["routes"]), "selector": v["selector"]}
+                      for k, v in sorted(radii.items(), key=lambda kv: (-len(kv[1]["routes"]), -kv[1]["count"]))],
+            "controls": [{"style": control_label(k), "signature": k, "count": v["count"], "routes": sorted(v["routes"]),
+                          "selector": v["selector"], "text": v["text"]}
+                         for k, v in sorted(controls.items(), key=lambda kv: (-len(kv[1]["routes"]), -kv[1]["count"]))],
+            # Findings on two or more routes. Keys without a selector (contrast pairs, budgets) group cleanly; selector-keyed
+            # ones group only where the DOM path matches, so this is "seen on N routes", not "a shared component".
+            "shared": sorted(({"key": k, **{x: v[x] for x in ("check", "confidence", "what", "where")}, "routes": sorted(v["routes"])}
+                              for k, v in shared.items() if len(v["routes"]) >= 2), key=lambda x: (-len(x["routes"]), x["key"])),
+        }
+    return {"schemes": schemes, "findings": findings}
+
+
+def sign_in_wall(rows: Sequence[Dict]) -> Tuple[Optional[str], int]:
+    """The page most routes were redirected to, when that is at least two routes and at least half of those that loaded."""
+    loaded = [r for r in rows if not r.get("error")]
+    counts: Dict[str, int] = {}
+    for r in loaded:
+        if r.get("landed_on"):
+            counts[r["landed_on"]] = counts.get(r["landed_on"], 0) + 1
+    if not counts:
+        return None, 0
+    page, n = max(counts.items(), key=lambda kv: kv[1])
+    return (page, n) if n >= 2 and n * 2 >= len(loaded) else (None, 0)
+
+
+def render_survey(sv: Dict) -> str:
+    lines = [f"# Survey: {_cell(sv['target'])}", "",
+             f"Captured {sv['captured_at']} at {', '.join(map(str, sv['widths']))} wide: {len(sv['routes'])} route(s)"
+             + (f", {', '.join(s for s in sv['scheme_names'] if s)} colour scheme(s)" if any(sv['scheme_names']) else "")
+             + (f" ({'; '.join(_cell(x) for x in sv['setup'])})" if sv.get("setup") else "") + ".",
+             "", "Each route has its own evidence.md (the link in the table); this page is what only shows across routes.",
+             "Budgets are checked on the union of routes. Values on one route only are inventory, not findings.", ""]
+    if sv.get("wall"):
+        lines += ["## Routes landed on one page", "", f"Most routes landed on {_cell(sv['wall'])}, "
+                  "so that page was measured once. If it is a sign-in page, sign in once in a browser, save the session with "
+                  "Playwright's storage_state, and survey again with --storage-state.", ""]
+    lines += ["## Routes", "", "| Route | Scheme | Measured | Uncertain | Direction off | Evidence |", "|---|---|---|---|---|---|"]
+    for r in sv["routes"]:
+        note = r.get("error") or (f"same page as {r['same_as']}" if r.get("same_as") else "")
+        if r.get("status"):
+            note = (note + "; " if note else "") + f"HTTP {r['status']}"
+        if r.get("landed_on"):
+            note = (note + "; " if note else "") + f"landed on {r['landed_on']}"
+        ev = f"[evidence.md]({r['folder']}/evidence.md)" if r.get("folder") else _cell(note) or "-"
+        lines.append(f"| {_cell(r['route'])} | {r.get('scheme') or '-'} | {r.get('measured', '-')} | {r.get('uncertain', '-')} | "
+                     f"{r.get('off', '-') if r.get('off') is not None else '-'} | {ev}{' (' + _cell(note) + ')' if note and r.get('folder') else ''} |")
+    if sv["findings"]:
+        lines += ["", "## Findings across routes", "", "| Confidence | Finding |", "|---|---|"]
+        lines += [f"| {f['confidence']} | {_cell(f['what'])} |" for f in sv["findings"]]
+    for scheme, s in sv["summary"]["schemes"].items():
+        title = f" ({scheme})" if scheme else ""
+        if s["budgets"]:
+            lines += ["", f"## Product budgets{title}", "", "| Budget | Declared | Across routes | Result |", "|---|---|---|---|"]
+            lines += [f"| {b['budget']} | {_cell(b['declared'])} | {_cell(b['across'])} | {b['result']} |" for b in s["budgets"]]
+        if s["shared"]:
+            lines += ["", f"## Seen on more than one route{title}", "",
+                      "Grouped by finding key. Contrast pairs and budgets group across pages; selector-keyed findings group only where "
+                      "the element path matches, so a component used on many routes may still show as separate rows.", "",
+                      "| Routes | Check | Finding | Where |", "|---|---|---|---|"]
+            lines += [f"| {len(x['routes'])}: {_cell(', '.join(x['routes']))} | {x['check']} | {_cell(x['what'])} | `{_cell(x['where'])}` |"
+                      for x in s["shared"][:25]]
+            if len(s["shared"]) > 25:
+                lines.append(f"\n{len(s['shared']) - 25} more in survey.json.")
+        if not s["inventory"]:
+            continue
+        lines += ["", f"## Inventory{title}", ""]
+        def where(routes: Sequence[str]) -> str:
+            return f"all {s['routes']}" if len(routes) == s["routes"] and s["routes"] > 1 else ("only " if len(routes) == 1 and s["routes"] > 1 else "") + ", ".join(routes)
+        lines.append("- **Type sizes**: " + ("; ".join(f"{x['size']:g}px ({_cell(where(x['routes']))})" for x in s["sizes"]) or "none"))
+        lines.append("- **Faces**: " + ("; ".join(f"{_cell(x['family'])} ({_cell(where(x['routes']))})" for x in s["faces"]) or "none"))
+        lines.append("- **Corner radii**: " + ("; ".join(f"{x['radius']}{'' if x['radius'] == 'pill' else 'px'} x{x['count']} ({_cell(where(x['routes']))})"
+                                                         for x in s["radii"]) or "none"))
+        lines += ["", f"Button styles ({len(s['controls'])}):", ""]
+        lines += [f"- {x['count']}x {_cell(x['style'])}, e.g. `{_cell(x['selector'])}` \"{_cell(x['text'])}\" ({_cell(where(x['routes']))})"
+                  for x in s["controls"][:12]] or ["- none"]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_survey(args) -> int:
+    direction = load_direction(args.direction) if args.direction else None
+    widths = [int(w) for w in args.widths.split(",")]
+    if args.schemes:
+        schemes: List[Optional[str]] = [s.strip() for s in args.schemes.split(",") if s.strip()]
+        for s in schemes:
+            if s not in SCHEMES:
+                sys.exit(f"--schemes: unknown scheme {s!r} (known: {', '.join(SCHEMES)})")
+    elif direction and direction.get("schemes"):
+        schemes = ["light"] + [s for s in SCHEMES if s != "light" and s in direction["schemes"]]
+    else:
+        schemes = [None]
+    _check_setup(args, schemes)
+    if not 1 <= args.max_routes <= 40:
+        sys.exit("--max-routes must be from 1 to 40")
+    start = _url(args.target)
+    routes = resolve_routes(start, args.routes or [])
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    # One quiet pass for the product: no keyboard probe, states, pseudo-locale or reduced-motion capture (capture does those).
+    probe = argparse.Namespace(**dict(vars(args), tabs=0, state=[], vision=False, pseudo_locale=False, no_reduced_motion=True))
+    pages: List[Dict] = []
+    rows: List[Dict] = []
+    setup_all: List[str] = []
+    with _playwright()() as p:
+        browser = p.chromium.launch()
+        if args.discover:
+            ctx = browser.new_context(**{k: v for k, v in theme_setup(args, None)[0].items() if k != "init_script"})
+            page = ctx.new_page()
+            try:
+                page.goto(start, wait_until="load", timeout=args.timeout * 1000)
+                hrefs = page.evaluate("Array.prototype.map.call(document.querySelectorAll('a[href]'), function (a) { return a.href; })")
+            except Exception as exc:  # noqa: BLE001
+                sys.exit(f"--discover: could not load {start} ({str(exc).splitlines()[0][:120]})")
+            ctx.close()
+            for url in discover_routes(start, hrefs, args.max_routes):
+                if url not in routes:
+                    routes.append(url)
+        routes = routes[:args.max_routes]
+        multi = len(schemes) > 1
+        for scheme in schemes:
+            opts, setup = theme_setup(args, scheme)
+            setup_all += [x for x in setup if x not in setup_all]
+            landed_by: Dict[str, str] = {}  # where a route ended up -> the first route that did
+            taken: List[str] = []
+            for url in routes:
+                label = route_label(url, start)
+                slug = route_slug(label, taken)
+                taken.append(slug)
+                folder = out / scheme / slug if multi and scheme else out / slug
+                row = {"route": label, "url": url, "scheme": scheme}
+                rows.append(row)
+                folder.mkdir(parents=True, exist_ok=True)
+                try:
+                    raw = capture_page(browser, url, folder, probe, widths, opts)
+                except Exception as exc:  # noqa: BLE001 - one broken route must not end the survey
+                    row["error"] = f"could not load: {str(exc).splitlines()[0][:120]}"
+                    shutil.rmtree(folder, ignore_errors=True)
+                    continue
+                landed = _bare(raw["landed"])
+                if raw.get("status") and raw["status"] >= 400:
+                    row["status"] = raw["status"]
+                same = landed
+                if landed != url:
+                    # A redirect target is one page whatever its query (/login?return_to=/a and /login?return_to=/b).
+                    same = landed.split("?")[0]
+                    row["landed_on"] = route_label(same, start) if same_site(same, start) else same
+                if same in landed_by:  # two routes, one page (both redirected to a sign-in page, say)
+                    row["same_as"] = landed_by[same]
+                    shutil.rmtree(folder, ignore_errors=True)
+                    continue
+                landed_by[same] = label
+                ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
+                                    captures=raw["captures"], direction=direction, scheme=scheme, setup=setup)
+                _write_evidence(ev, folder, None)
+                row.update(folder=folder.relative_to(out).as_posix(),
+                           measured=sum(f["confidence"] == "measured" for f in ev["findings"]),
+                           uncertain=sum(f["confidence"] != "measured" for f in ev["findings"]),
+                           off=sum(r["result"] == "off" for r in ev["direction"]["rows"]) if ev.get("direction") else None)
+                pages.append({"route": label, "scheme": scheme, "m": raw["viewports"][max(widths)], "ev": ev})
+        browser.close()
+    summary = survey_summary(pages, direction)
+    findings = list(summary["findings"])
+    wall = None
+    captured = [r for r in rows if r.get("folder")]
+    wall, walled = sign_in_wall(rows)
+    if wall:
+        loaded = sum(1 for r in rows if not r.get("error"))
+        who = "every route" if walled == loaded else f"{walled} of {loaded} routes"
+        findings.insert(0, _finding("survey", "measured", None, f"{who} landed on {wall}; it was measured once "
+                                    "(sign in with --storage-state to survey the product)", wall, key="survey|wall"))
+    for r in rows:
+        if r.get("error"):
+            findings.append(_finding("survey", "measured", None, f"{r['route']}: {r['error']}", r["route"], key=f"survey|error|{r['route']}"))
+        elif r.get("status"):
+            findings.append(_finding("survey", "measured", None, f"{r['route']} answered HTTP {r['status']}; its evidence is of the error page",
+                                     r["route"], key=f"survey|status|{r['route']}|{r.get('scheme') or ''}"))
+    sv = {"target": start, "captured_at": _dt.datetime.now().replace(microsecond=0).isoformat(), "widths": widths,
+          "scheme_names": [s or "" for s in schemes], "setup": setup_all, "routes": rows, "wall": wall, "findings": findings,
+          "summary": summary}
+    (out / "survey.json").write_text(json.dumps(sv, indent=1), encoding="utf-8")
+    (out / "survey.md").write_text(render_survey(sv), encoding="utf-8")
+    measured = sum(f["confidence"] == "measured" for f in findings)
+    print(f"{out / 'survey.md'}: {len(captured)} of {len(rows)} route capture(s) measured, {measured} finding(s) across routes"
+          + (f"; {findings[0]['what'].split(';')[0]}" if wall else "") + ".")
+    return 0
+
+
 def cmd_report(args) -> int:
     direction, references = _context_inputs(args)
     viewports: Dict[int, Dict] = {}
@@ -1657,7 +2173,8 @@ def cmd_report(args) -> int:
         viewports[w] = data
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    return _write_evidence(build_evidence(args.target or "page", viewports, direction=direction, references=references), out, args.compare)
+    return _write_evidence(build_evidence(args.target or "page", viewports, direction=direction, references=references,
+                                          scheme=args.scheme), out, args.compare)
 
 
 def contrast_pairs(values: Sequence[str]) -> List[Dict]:
@@ -1865,6 +2382,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--no-reduced-motion", action="store_true")
     c.add_argument("--compare", help="a previous evidence.json: report resolved, new and persisting findings")
     c.add_argument("--vision", action="store_true", help="also capture the first viewport under simulated colour-vision deficiencies")
+    c.add_argument("--scheme", choices=SCHEMES, help="emulate prefers-color-scheme; the direction's overrides for it apply")
     c.set_defaults(func=cmd_capture)
 
     r = sub.add_parser("report", help="build evidence.md from atelierMeasure() JSON saved by another browser tool")
@@ -1872,7 +2390,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--target")
     r.add_argument("--compare")
+    r.add_argument("--scheme", choices=SCHEMES, help="the colour scheme the measurements were taken in")
     r.set_defaults(func=cmd_report)
+
+    sv = sub.add_parser("survey", help="capture several routes of one product: budgets across routes, findings seen on many")
+    sv.add_argument("target", help="the first route: URL or path to an HTML file")
+    sv.add_argument("--out", required=True, help="folder for the survey, e.g. review/survey")
+    sv.add_argument("--routes", nargs="+", default=[], metavar="ROUTE", help="more routes: paths such as /pricing, or same-site URLs")
+    sv.add_argument("--discover", action="store_true", help="also follow same-site links on the first route (never destructive-looking ones)")
+    sv.add_argument("--max-routes", type=int, default=8, help="most routes to capture, first route included (default 8)")
+    sv.add_argument("--widths", default="1440")
+    sv.add_argument("--schemes", help="comma-separated colour schemes to survey, such as light,dark (default: light, plus the direction's schemes)")
+    sv.add_argument("--settle", type=int, default=1000, help="ms to wait after load and scroll")
+    sv.add_argument("--timeout", type=int, default=45, help="page load timeout per route, seconds")
+    sv.add_argument("--direction", help="directions.json (the entry marked \"picked\": true): check each route and the product budgets")
+    sv.set_defaults(func=cmd_survey)
+
+    for p in (c, sv):
+        p.add_argument("--dark-class", action="append", metavar="CLASS", help="under the dark scheme, add this class to <html> before the page's scripts run")
+        p.add_argument("--dark-storage", action="append", metavar="KEY=VALUE", help="under the dark scheme, set this localStorage entry first")
+        p.add_argument("--dark-script", metavar="FILE", help="under the dark scheme, run this script before the page's own")
+        p.add_argument("--storage-state", metavar="FILE",
+                       help="a Playwright storage_state JSON (a signed-in session); read in place, never copied or recorded")
 
     for p in (c, r):
         p.add_argument("--direction", help="directions.json (the entry marked \"picked\": true) or one direction: check the page against it")

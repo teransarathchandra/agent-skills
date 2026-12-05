@@ -26,7 +26,8 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 \
   --state "390:menu=click:button[aria-controls=nav]" --state "1440:cta=hover:a.primary" \
   [--pseudo-locale] [--compare review/pass0/evidence.json] \
-  [--direction review/directions.json] [--references review/references/*/evidence.json] [--vision]
+  [--direction review/directions.json] [--references review/references/*/evidence.json] [--vision] \
+  [--scheme dark [--dark-class dark]] [--storage-state auth.json]
 ```
 
 For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each `--state` (click, hover or focus a selector at a width, each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
@@ -36,6 +37,9 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
 - `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
 - `--vision` adds first-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia (`1440-vision-deuteranopia.png`, …) for data products and anything with status or chart colours.
+- `--scheme light|dark` emulates `prefers-color-scheme`, and the direction's overrides for that scheme apply ([contract.md](contract.md#colour-schemes)). When the app switches theme with a class or a stored setting, add `--dark-class`, `--dark-storage` or `--dark-script` ([survey.md](survey.md#themes)).
+- `--storage-state` captures a page behind a sign-in ([survey.md](survey.md#signed-in-pages)). A capture that was redirected says where it landed.
+- For several routes of one product, use `survey` ([survey.md](survey.md)).
 - A dev server must already be running; the tool does not start one.
 
 ## Reading evidence.md
@@ -55,6 +59,7 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 | contrast | Every visible text colour against the background composited through its ancestors, alpha and opacity included; 4.5:1, or 3:1 for large text (color.md). Each failure names a fix: the nearest passing colour (same hue and chroma, lightness moved) and a passing token of the same hue when one exists | Background found through DOM ancestors only. Text positioned over a sibling image is reported as if on the colour behind it; the capture decides |
 | placeholder-contrast | Placeholder colour on the field, with the same fix | |
 | direction | The page against the picked direction: faces, ground, palette and its mixes, accent budget, type sizes, spacing base, radii, shadows, motion, avoid list ([contract.md](contract.md)) | Only with `--direction`. Widest width only |
+| survey | Across routes ([survey.md](survey.md)): the direction's type-size and button-style budgets on the union of routes, a theme that did not render, most routes landing on one page (a sign-in), a route that answered an HTTP error or did not load | Only in `survey.md`. Widest width, first colour scheme |
 | colour-vision | Two chromatic colours the page uses (fills, text, borders) that are clearly different with typical vision but nearly the same (dE under 0.04) under simulated protanopia, deuteranopia or tritanopia. Uncertain: it matters only if the two colours tell things apart | Full-severity dichromacy (Machado 2009); milder anomalous vision differs less |
 | overflow | The page scrolls sideways, and the outermost elements that cause it | |
 | clipped-text | Text cut off or ellipsised by its box, and whether a title or tooltip carries the full text | Intentional truncation in tables is fine when the full value is reachable |
@@ -64,7 +69,7 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 | focus | Tabbing: focus on an element that is off screen (measured); no style change on focus (uncertain: the indicator may sit on a child); outline under 3:1 | Probes the first 20 stops |
 | headings, lang | No h1, skipped levels, no `lang` | |
 | off-token | Rendered colours more than a just-noticeable difference (OKLab ΔE 0.02) from every colour custom property on `:root`; browser-default colours are named as such | Skipped, and says so, when the page has no colour tokens (Tailwind 3, inline styles) |
-| reduced-motion | Animations with no `prefers-reduced-motion` rule in readable stylesheets | Cross-origin stylesheets cannot be read |
+| reduced-motion | Animations with no `prefers-reduced-motion` rule in readable stylesheets | Cross-origin stylesheets cannot be read (their custom properties are still read from the computed style, for off-token) |
 | hidden-after-load, overlay, measure | Text still invisible after scroll and settle (a broken reveal); a fixed element covering a quarter of the viewport (cookie banner, sticky bar); lines over 90 characters | Heuristics; all uncertain |
 | runtime | Console errors, page errors, HTTP 4xx and 5xx | |
 
