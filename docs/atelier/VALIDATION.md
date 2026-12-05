@@ -91,6 +91,7 @@ This round added `scripts/atelier.py` and `scripts/measure.js` ([spec](../superp
 | A real, well-built public site (GOV.UK) | The first run crashed on its Content Security Policy and reported 12 false positives. After the fixes: 1 finding, a background colour that is not a `:root` token, which is true. |
 | Fresh-context QA review of the code | 9 bugs, all fixed and pinned by tests (see below) |
 | Scoped headless run: `claude -p "/atelier Refine the settings screen in index.html"` on a fictional field-notes app, with this branch's skill and reviewer agent copied into a scratch project | Stopped at the 5-hour usage limit after pass 2 (details below) |
+| Resume: a **new** headless session with the fixed skill (after `824086f`), on the same interrupted project, whose `STATE.md` was stale at step 5 | PASS. It continued from the pass folders instead of restarting. It ran one review-and-fix pass (pass 3, a fresh reviewer, 0 measured findings), then a fresh verification review (pass 4, 0 measured), and wrote DESIGN.md with the open findings under Exceptions. It checked a pressed-state colour with `atelier.py contrast` (6.29:1, below the brief's 7:1 floor, then fixed). It did not create a ledger, which is correct when unattended. Cost: under the $5 cap |
 
 The headless run used the skill as of commit `c374a69`, before the QA fixes. What it did, unprompted:
 
@@ -139,7 +140,6 @@ The direction board, with a deliberately failing third palette:
   - **Interactive direction board:** a person picking from `board.png` has not been tested. The board was rendered and checked by hand.
   - **The ledger:** not tested across real projects, only in tests.
   - **The `/browse` path:** running `measure.js` and then `report` has not been tested.
-  - **The headless run:** did not reach its verification review or DESIGN.md before the usage limit.
   - **Pseudo-locale:** not checked against real right-to-left or CJK text.
 
 ## Known minor gaps
