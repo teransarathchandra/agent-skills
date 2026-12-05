@@ -85,6 +85,7 @@ class StateFindings(unittest.TestCase):
             "away": {"width": 1440, "action": "click", "selector": "a", "navigated": "/next"},
             "gone": {"width": 1440, "action": "hover", "selector": "#none"},
             "calm": {"width": 1440, "action": "hover", "selector": "#q", "m": base},
+            "inert": {"width": 1440, "action": "click", "selector": "footer", "m": base},
             "narrow": {"width": 390, "action": "click", "selector": "#q", "m": base}})
         md = at.render_markdown(ev)
         self.assertIn("- **menu** at 1440 (click `#a\\|b`): 1 new:", md)
@@ -93,7 +94,9 @@ class StateFindings(unittest.TestCase):
         self.assertIn("- **gone** at 1440 (hover `#none`): not measured", md)
         self.assertIn("- **calm** at 1440 (hover `#q`): nothing new measured.", md)
         self.assertIn("- **narrow** at 390 (click `#q`): not measured", md, "a state at a width that was not captured")
-        self.assertEqual([s["name"] for s in ev["states"]], ["menu", "away", "gone", "calm", "narrow"])
+        self.assertIn("- **inert** at 1440 (click `footer`): nothing new measured. The measurement saw no more text than the page", md,
+                      "a click that changed nothing is not passed off as a clean state")
+        self.assertEqual([s["name"] for s in ev["states"]], ["menu", "away", "gone", "calm", "inert", "narrow"])
 
     def test_a_fixed_state_is_resolved_in_the_diff(self):
         base = page()
@@ -132,6 +135,7 @@ class StatesEndToEnd(unittest.TestCase):
         # The menu closes on scroll. Its text being measured proves the measurement saw it open.
         menu = next(f for f in self.ev["findings"] if f["key"].startswith("state|menu|contrast"))
         self.assertIn("div#menu", menu["where"])
+        self.assertGreater(next(s for s in self.ev["states"] if s["name"] == "menu")["text_delta"], 0)
         self.assertTrue((self.root / "pass1" / "1440-menu.png").is_file())
 
     def test_other_states(self):

@@ -1286,6 +1286,8 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
             new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
             findings += new
             row["new"] = [f["key"] for f in new]
+            # Visible text elements the state shows beyond the page: 0 means the measurement saw no change.
+            row["text_delta"] = st["m"].get("textElements", 0) - viewports[st["width"]].get("textElements", 0)
         state_rows.append(row)
     tok, token_note = token_findings(widest, widths[0])
     findings += tok
@@ -1451,7 +1453,10 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             elif not st.get("measured"):
                 lines.append(f"{head}: not measured (see the runtime findings).")
             elif not st["new"]:
-                lines.append(f"{head}: nothing new measured.")
+                seen = st.get("text_delta")
+                lines.append(f"{head}: nothing new measured" + (f" ({seen:+d} visible text elements against the page)." if seen else
+                             ". The measurement saw no more text than the page: confirm in the capture that the state took effect."
+                             if seen == 0 and st["action"] == "click" else "."))
             else:
                 lines.append(f"{head}: {len(st['new'])} new:")
                 lines += [f"  - {by_key[k]['confidence']}: {_cell(by_key[k]['what'])} (`{_cell(by_key[k]['where'])}`)" for k in st["new"] if k in by_key]
