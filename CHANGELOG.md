@@ -4,6 +4,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- `atelier` 0.2.0, measured evidence. The skill now measures the rendered page instead of only looking at it. Design: `docs/superpowers/specs/2026-12-05-atelier-measured-evidence.md`; tests: `tests/test_atelier_tools.py` (browser tests skip without Playwright).
+  - `scripts/atelier.py capture` captures every width, the named states and a reduced-motion pass. It writes `evidence.md`, which covers computed contrast through composited backgrounds (oklch included), keyboard focus, overflow, clipped text, 24px target size with the spacing exception, accessible names, images, headings, token adherence against `:root` colour tokens, and console and network errors. Each finding is marked measured or uncertain. Text over images or gradients is reported as not measured, never guessed.
+  - `--pseudo-locale` recaptures with accented, roughly 40% longer text and reports layout that only breaks then. `--compare` adds resolved, new and persisting findings to each critique pass.
+  - Pattern questions link the measured signals to `patterns.md` entries. They are prompts to check against the brief, not verdicts.
+  - `board` renders the three directions as specimens in their own faces and colours, with contrast pre-checks, so a person picks by eye.
+  - `sheet` puts the build beside its references, or one pass beside the next, in one image for the reviewer.
+  - `ledger` is an opt-in, local record of palettes and faces across projects. It flags when a new direction repeats an earlier project, which validation caught twice. `ATELIER_LEDGER=off` disables it.
+  - `scripts/measure.js` works with any browser tool that runs JavaScript; `atelier.py report` turns its output into the same evidence.md.
+  - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added

@@ -79,6 +79,30 @@ class AtelierRegressions(unittest.TestCase):
         tools = re.search(r"^tools:\s*(.+)$", agent, re.M).group(1)
         self.assertEqual({t.strip() for t in tools.split(",")}, {"Read", "Glob", "Grep"})
 
+    def test_measured_evidence_round(self):
+        skill, critique = read("SKILL.md"), read("references/critique.md")
+        for phrase in ["scripts/atelier.py capture", "--pseudo-locale", "--compare", "review/STATE.md",
+                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.2.0"', "compatibility:"]:
+            self.assertIn(phrase, skill)
+        self.assertIn("evidence.md", critique)
+        self.assertNotIn("sync_playwright", critique)  # one capture implementation, in scripts/
+        evidence = read("references/evidence.md")
+        for phrase in ["It is opt-in", "ATELIER_LEDGER=off", "never a block", "Unattended runs never create it",
+                       "measure.js", "atelierMeasure()"]:
+            self.assertIn(phrase, evidence)
+        agent = (SKILL.parent.parent / "agents" / "atelier-reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("evidence.md", agent)
+
+    def test_documented_checks_match_the_tool(self):
+        code = read("scripts/atelier.py")
+        emitted = set(re.findall(r'_finding\((?:tag \+ )?"([\w-]+)"', code))
+        table = read("references/evidence.md").split("## What each check means")[1].split("\n## ")[0]
+        documented = set()
+        for row in re.findall(r"^\| ([a-z][\w, -]*) \|", table, re.M):
+            if row != "Check":
+                documented |= {c.strip() for c in row.split(",")}
+        self.assertEqual(emitted, documented)
+
 
 if __name__ == "__main__":
     unittest.main()

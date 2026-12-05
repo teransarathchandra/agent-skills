@@ -2,11 +2,12 @@
 name: atelier
 description: Use when you want an art-direction-first design workflow for a website, dashboard, web app or product UI. Understands the product, commits to a Direction Brief checked against live reference sites, defines a design system in the project's own stack, builds, inspects the rendered result in a browser, and runs an independent critique loop. Invoke with /atelier.
 license: MIT
+compatibility: Python 3.9+ with Playwright for Python (and Chromium) for scripts/atelier.py, which captures and measures; other browser tools can run scripts/measure.js instead. Web access for reference captures and the direction board's fonts.
 argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Atelier
@@ -17,7 +18,7 @@ Three convictions run through everything below.
 
 - **Judgment over rules.** Nothing here is banned. Every familiar pattern (a centred hero, cards, Inter, a gradient) is either justified by this product's direction or it is a default nobody chose. The failure is the unconsidered default, and the accumulation of them.
 - **Direction before code.** No markup, tokens or component work until a Direction Brief exists and, when a person is present, they have picked it.
-- **Evidence over self-assessment.** A design is judged from rendered screenshots, not from the code or from memory of writing it. Compiling is not quality. Never describe a screenshot you did not capture.
+- **Evidence over self-assessment.** A design is judged from rendered screenshots and from measurements of the rendered page, not from the code or from memory of writing it. Compiling is not quality. Never describe a screenshot you did not capture, and never guess a number the tools can measure.
 
 The goal is not "premium". It is an interface that could only belong to this product, made with the care of an exceptional team. A logistics console and a boutique hotel should not share a skeleton, a type pairing or a palette family.
 
@@ -29,16 +30,20 @@ Read before proposing anything: the request, README, routes, components, styles,
 
 Ask the user only what would materially change the design and cannot be found (when unattended, assume instead; see below). State everything else as an assumption they can correct.
 
+If `review/STATE.md` exists, an earlier run was interrupted: resume from it ([references/evidence.md](references/evidence.md#resuming-a-run)) instead of starting over. Keep it current at the end of every step.
+
 ### 2. Direction
 
 Load [references/direction.md](references/direction.md). Write the Direction Brief: concept, references translated into principles, personality and its avoid-list, a signature idea only if it strengthens the product, rationale.
 
 Before building, capture at least two excellent live reference sites into `review/references/` (required; see direction.md). They are the bar the critique holds the build against. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
 
-- **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), recommend one, and wait for their pick.
+- **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), rendered as a direction board with contrast pre-checks (evidence.md), recommend one, and wait for their pick.
 - **Unattended:** see [Unattended runs](#unattended-runs).
 - **Refining an established product:** follow product.md's brand rules; the brief articulates the existing identity.
 - **Refining with a person present:** the three directions keep the existing concept and brand and differ only in how they execute it (emphasis, layout, density). Never offer a replacement identity unless a redesign was requested.
+
+Write the brief to `review/BRIEF.md`. If the user keeps the cross-project ledger, check the chosen palette and faces against it (evidence.md); a close match must be justified by the product's world or changed.
 
 A global taste preference from the user's own instructions applies where it fits the product. It never turns a dashboard or a developer tool into a luxury site.
 
@@ -56,6 +61,7 @@ Define the design language in the project's own mechanism (CSS custom properties
 | Photography, illustration, diagrams, placeholders, licensing | [references/imagery.md](references/imagery.md) |
 | Dashboards, tables, charts, operational tools | [references/data-products.md](references/data-products.md) |
 | Framework, component libraries, install policy, default-theme tells | [references/stack.md](references/stack.md) |
+| Capture, measurement, direction board, sheets, ledger, resuming | [references/evidence.md](references/evidence.md) |
 
 ### 4. Compose
 
@@ -67,20 +73,22 @@ Build in the existing framework and conventions. Preserve business logic, routes
 
 ### 6. Render
 
-Run the result and capture it. Use the first tool that works: the gstack `/browse` skill, then `playwright-cli`, then Python Playwright. Capture 1440, 1024 and 390 wide (adjust when the product targets other sizes), full page, after motion settles. Open every capture and confirm it shows what its name says. Compute the contrast ratios of the key text and control pairs from the computed colours in the browser and pass the numbers to the reviewer; a reviewer cannot measure contrast from a screenshot. Thresholds: at least 4.5:1 for body and essential UI text, placeholders included; at least 3:1 for large text, icons, input borders, chart marks and focus indicators (details in color.md). Also exercise key states: hover, focus, open menus, empty, error, loading. If no browser works, say so plainly and mark visual review as not done.
+Run the result, then capture and measure it with `python <skill>/scripts/atelier.py capture <url> --out review/passN` (details and flags in [references/evidence.md](references/evidence.md)). It captures 1440, 1024 and 390 wide (adjust with `--widths` when the product targets other sizes), full page after motion settles, plus reduced motion and the states you name with `--state` (open menu, hover, focus, empty, error, loading), and writes `evidence.md`: computed contrast, focus, overflow, clipped text, target sizes, names, token adherence, runtime errors and pattern questions. Add `--pseudo-locale` for any surface that will be translated. Open every capture and confirm it shows what its name says.
+
+Thresholds: at least 4.5:1 for body and essential UI text, placeholders included; at least 3:1 for large text, icons, input borders, chart marks and focus indicators (details in color.md). A reviewer cannot measure contrast from a screenshot, so the contrast ratios come from evidence.md. Without Python Playwright, capture with the gstack `/browse` skill or `playwright-cli` and run `scripts/measure.js` through it (evidence.md, "Other browser tools"). If no browser works, say so plainly and mark visual review as not done.
 
 ### 7. Critique and improve
 
-Load [references/critique.md](references/critique.md). Hand the captures and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, then a final verification review of the end state, as critique.md defines. Never make changes just to fill a pass. Keep the change log.
+Load [references/critique.md](references/critique.md). Hand the captures, `evidence.md`, a sheet of the build beside its references, and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, recapturing each with `--compare` against the previous pass, then a final verification review of the end state, as critique.md defines. Measured findings are fixed or explained; never make changes just to fill a pass or to silence a pattern question. Keep the change log.
 
 ### 8. Record and report
 
-Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language. Then report:
+Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language. If the user keeps the ledger, record the final pass in it. Then report:
 
 - the direction and why;
 - what was built or changed;
-- what the critique found and what changed in each pass;
-- the capture file paths;
+- what the critique found and what changed in each pass, with the measured findings resolved and any that remain;
+- the capture and evidence file paths;
 - what was not verified, and remaining limitations.
 
 ## Existing project memory

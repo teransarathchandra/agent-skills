@@ -8,7 +8,7 @@ A palette belongs to the product when it comes from the product's world: its mat
 2. **Read the world.** A ceramics studio's glaze tests and kiln brick; an air-quality monitor's dawn readings and warning ambers; a music tool's stage light. Pick colours from that world, then adjust them for screens.
 3. **Decide light or dark from the use scene,** not the category. Who uses it, where, in what light, for how long. A trading floor at night and a planning tool in a sunny office want different grounds.
 4. **Decide the colour temperature of the neutrals.** Neutrals are most of the screen. Tint them slightly toward the palette's hue (warm or cool) so the whole interface feels of one material. Pure grey is a choice too, for very technical products.
-5. **Check for your own default.** Models drift toward a few "safe" families: purple-on-white, dark slate with neon, and now warm cream with near-black ink and one rust or red accent. If your palette lands in one of these, confirm the product's world really supplies it; otherwise move ground, ink or accent toward what the world actually offers.
+5. **Check for your own default.** Models drift toward a few "safe" families: purple-on-white, dark slate with neon, and now warm cream with near-black ink and one rust or red accent. If your palette lands in one of these, confirm the product's world really supplies it; otherwise move ground, ink or accent toward what the world actually offers. Your own recent work is a default too: when the user keeps the ledger, `atelier.py ledger check` compares the planned palette and faces with other projects (evidence.md).
 6. **Choose accent strategy.** How much colour, where. Options range from one accent used only for primary actions and key data, to a richer palette where colour carries content (editorial, consumer, entertainment). Most product UIs want colour scarce in the chrome and meaningful in the content.
 
 ## The system
@@ -47,5 +47,6 @@ Gradients, textures, grain and transparency are materials. Use them when the con
 
 - The screenshot reads as one palette, and colour is distributed as the brief's accent strategy specifies (scarce in chrome, or rich across content).
 - State colours are distinguishable from each other and from the accent, including for common colour-vision deficiencies (check in greyscale as a quick proxy).
-- Computed contrast meets the thresholds above for body, muted text, placeholders, buttons and focus rings.
+- Computed contrast meets the thresholds above for body, muted text, placeholders, buttons and focus rings (evidence.md's contrast table lists every rendered pair, lowest first).
+- No off-token colours in evidence.md that the system did not intend, and no browser-default colours.
 - Both themes, if shipped, were captured and checked.

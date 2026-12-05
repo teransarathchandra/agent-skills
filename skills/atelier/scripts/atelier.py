@@ -271,7 +271,9 @@ def focus_findings(steps: List[Optional[Dict]]) -> List[Dict]:
         elif not s.get("changed"):
             out.append(_finding("focus", "uncertain", None, "no visible change detected on keyboard focus (indicator may sit on a child; check the capture)",
                                 s["selector"], key=f"focus-none|{s['selector']}"))
-        elif s.get("outlineRatio") is not None and s["outlineRatio"] < 3:
+        elif (s.get("outlineRatio") is not None and s["outlineRatio"] < 3
+              and not set(s["changed"]) - {"outlineStyle", "outlineWidth", "outlineColor"}):
+            # Only when the outline is the whole indicator; a two-colour indicator (outline plus shadow or fill) is judged in the capture.
             out.append(_finding("focus", "measured", None, f"focus outline contrast {s['outlineRatio']}:1 (needs 3:1)", s["selector"],
                                 key=f"focus-contrast|{s['selector']}"))
     return out
@@ -342,7 +344,6 @@ def fingerprint(m: Dict) -> Dict:
         "ground": ground, "ink": ink, "accent": accent,
         "display": display, "body": body,
         "dark": oklch(hex_to_rgb(ground))[0] < 0.45,
-        "uppercase_tracked": m.get("uppercaseTracked", 0),
     }
 
 
@@ -351,7 +352,7 @@ def planned_fingerprint(ground: str, ink: str, accent: Optional[str], display: O
         if v:
             hex_to_rgb(v)
     return {"ground": ground.lower(), "ink": ink.lower(), "accent": accent.lower() if accent else None,
-            "display": display, "body": body or display, "dark": oklch(hex_to_rgb(ground))[0] < 0.45, "uppercase_tracked": 0}
+            "display": display, "body": body or display, "dark": oklch(hex_to_rgb(ground))[0] < 0.45}
 
 
 def _near(a: Optional[str], b: Optional[str], span: float = 0.15) -> float:
@@ -733,7 +734,7 @@ def cmd_capture(args) -> int:
     with _playwright()() as p:
         browser = p.chromium.launch()
         for w in widths:
-            ctx = browser.new_context(viewport={"width": w, "height": _height(w)})
+            ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True)  # measure.js is injected
             page = ctx.new_page()
             page.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:160]}"))
             page.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:160]}"))

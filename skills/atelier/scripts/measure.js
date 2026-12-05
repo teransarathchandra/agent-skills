@@ -108,6 +108,22 @@
     return false;
   }
 
+  /** Text moved out of its own box (text-indent, offscreen positioning) is hidden text, not visible text. */
+  function textOutOfBox(el) {
+    var range = document.createRange();
+    for (var c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 3 || !/\S/.test(c.nodeValue)) continue;
+      range.selectNodeContents(c);
+      var t = range.getBoundingClientRect();
+      if (t.right < -window.scrollX || t.bottom < -window.scrollY) return true; // the -9999px pattern
+      var cs = getComputedStyle(el);
+      if (cs.overflowX === "visible" && cs.overflowY === "visible") return false;
+      var b = el.getBoundingClientRect();
+      return t.right <= b.left || t.left >= b.right || t.bottom <= b.top || t.top >= b.bottom;
+    }
+    return false;
+  }
+
   function ariaHidden(el) {
     return !!el.closest('[aria-hidden="true"], [inert]');
   }
@@ -280,7 +296,7 @@
         }
         return;
       }
-      if (screenReaderOnly(el)) return;
+      if (screenReaderOnly(el) || textOutOfBox(el)) return;
       if (el.closest(":disabled, [aria-disabled=\"true\"]")) return; // inert controls are exempt from contrast
       result.textElements++;
       var px = parseFloat(cs.fontSize), weight = parseInt(cs.fontWeight, 10) || 400;
@@ -518,9 +534,11 @@
     var onScreen = fr.right > 0 && fr.left < window.innerWidth && fr.bottom > 0 && fr.top < window.innerHeight;
     var res = { index: order.has(el) ? order.get(el) : -1, selector: selectorOf(el), tag: el.tagName.toLowerCase(), changed: changed, visible: visible(el) && onScreen };
     var cs = getComputedStyle(el);
-    if (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 && el.parentElement) {
-      var oc = rgba(cs.outlineColor), back = backdrop(el.parentElement);
-      if (oc && !back.unmeasurable) res.outlineRatio = ratio(over(oc, back.bg), back.bg);
+    var oc = rgba(cs.outlineColor);
+    // A transparent outline is the forced-colours technique; the visible indicator is drawn another way.
+    if (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 && el.parentElement && oc && oc[3] >= 0.5) {
+      var back = backdrop(el.parentElement);
+      if (!back.unmeasurable) res.outlineRatio = ratio(over(oc, back.bg), back.bg);
     }
     return res;
   }

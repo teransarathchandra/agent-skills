@@ -119,9 +119,11 @@ class Findings(unittest.TestCase):
     def test_focus_findings(self):
         steps = [{"selector": "a.ok", "changed": ["outlineStyle"], "visible": True},
                  {"selector": "a.none", "changed": [], "visible": True},
-                 {"selector": "a.offscreen", "changed": ["outlineStyle"], "visible": False}, None]
+                 {"selector": "a.offscreen", "changed": ["outlineStyle"], "visible": False},
+                 {"selector": "a.faint", "changed": ["outlineStyle", "outlineColor"], "visible": True, "outlineRatio": 1.4},
+                 {"selector": "a.twotone", "changed": ["outlineColor", "boxShadow"], "visible": True, "outlineRatio": 1.4}, None]
         out = {f["where"]: f["confidence"] for f in at.focus_findings(steps)}
-        self.assertEqual(out, {"a.none": "uncertain", "a.offscreen": "measured"})
+        self.assertEqual(out, {"a.none": "uncertain", "a.offscreen": "measured", "a.faint": "measured"})
 
     def test_pseudo_locale_reports_only_new_breakage(self):
         base = measure(overflow={"scrollWidth": 640, "culprits": []})

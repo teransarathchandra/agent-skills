@@ -63,6 +63,8 @@ For each direction give:
 
 Recommend one and say why. Whether to wait for a pick is decided in SKILL.md.
 
+With a person present, also render the three as a direction board ([evidence.md](evidence.md#direction-board)): each in its own faces and colours, with contrast pre-checks. Fix a failing palette before presenting it, and show the board image with the written directions so the pick is made by eye, not from hex codes.
+
 Good spread: one direction that sits close to the product's category expectations but executes them unusually well, one that leans into the product's most distinctive truth, and one that takes a bigger risk. A spread where all three would share one layout fails.
 
 ## Refinement brief
@@ -76,3 +78,4 @@ When product.md says preserve, write the brief as a description of the existing 
 - Is every reference reduced to a principle?
 - Is the signature from the product, or bolted on?
 - Does the avoid list name the defaults this category usually falls into?
+- If the ledger is kept, did `ledger check` call the palette or faces close to another project, and does the brief justify that from this product's world?

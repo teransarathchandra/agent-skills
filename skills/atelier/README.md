@@ -6,7 +6,7 @@ This README is for people. Claude reads `SKILL.md` and loads `references/` as ne
 
 ## Install
 
-Install the `teran-skills` plugin from this repository (see the [main README](../../README.md#install-only-the-skills)); the command is then `/teran-skills:atelier`. Or copy this folder to `~/.claude/skills/atelier/` (all projects) or `<project>/.claude/skills/atelier/` (one project) and use `/atelier`. For the read-only critique reviewer, also copy [`agents/atelier-reviewer.md`](../../agents/atelier-reviewer.md) to `~/.claude/agents/` (or `<project>/.claude/agents/`). Without it, the critique uses a general-purpose subagent told to edit nothing. The skill installs nothing itself; restart Claude Code if the command does not appear.
+Install the `teran-skills` plugin from this repository (see the [main README](../../README.md#install-only-the-skills)); the command is then `/teran-skills:atelier`. Or copy this folder to `~/.claude/skills/atelier/` (all projects) or `<project>/.claude/skills/atelier/` (one project) and use `/atelier`. For the read-only critique reviewer, also copy [`agents/atelier-reviewer.md`](../../agents/atelier-reviewer.md) to `~/.claude/agents/` (or `<project>/.claude/agents/`). Without it, the critique uses a general-purpose subagent told to edit nothing. The skill installs nothing itself; restart Claude Code if the command does not appear. The capture and measurement tools need Python 3.9+ with Playwright (`pip install playwright && python -m playwright install chromium`); without them Atelier captures with another browser tool and says what it could not measure.
 
 ## Use
 
@@ -22,13 +22,29 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 ## What happens
 
 1. **Inspect** the product, code, assets, PRODUCT.md and DESIGN.md.
-2. **Direction**: a brief with concept, references (as principles), personality and avoid list, signature, rationale. Interactive sessions present three directions and wait for your pick. Unattended runs pick and explain.
+2. **Direction**: a brief with concept, references (as principles), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks) and wait for your pick. Unattended runs pick and explain.
 3. **System**: tokens and type, colour, grid, components and motion in the project's own mechanism.
 4. **Compose** the page structure from content and task.
 5. **Implement** in the existing framework, with no invented proof.
-6. **Render** at 1440, 1024 and 390 via `/browse`, `playwright-cli` or Python Playwright.
-7. **Critique**: a fresh read-only reviewer subagent, at least two fix passes, then a verification review. The plugin ships an `atelier-reviewer` agent limited to Read, Glob and Grep; a hand-copied skill falls back to a general-purpose subagent told to edit nothing.
+6. **Render and measure** at 1440, 1024 and 390 with `scripts/atelier.py capture`, which writes `evidence.md` (see below).
+7. **Critique**: a fresh read-only reviewer subagent, given the captures, `evidence.md` and a sheet of the build beside its references, at least two fix passes (each compared with the last), then a verification review. The plugin ships an `atelier-reviewer` agent limited to Read, Glob and Grep; a hand-copied skill falls back to a general-purpose subagent told to edit nothing.
 8. **Record** a `## Atelier direction` section in DESIGN.md (or in a `DESIGN.atelier.md` side file when DESIGN.md forbids edits) and report what was verified.
+
+## Measured evidence
+
+`scripts/atelier.py` (Python, standard library plus Playwright) and `scripts/measure.js` (no dependencies):
+
+| Command | What you get |
+|---|---|
+| `capture <url> --out review/pass1` | Captures at each width, named states, reduced motion; `evidence.md` with computed contrast, focus, overflow, clipped text, target size, names, images, headings, token adherence, runtime errors, each marked measured or uncertain, plus pattern questions for the brief |
+| `capture … --pseudo-locale` | The page again with every string accented and about 40% longer: what breaks when it is translated |
+| `capture … --compare review/pass0/evidence.json` | Resolved, new and persisting findings since the last pass |
+| `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
+| `sheet a.png b.png` | Captures side by side: build against references, or pass against pass |
+| `ledger check` / `ledger add` | Opt-in, local record of palettes and faces across your projects, to catch a house style |
+| `report measure-*.json` | evidence.md from `measure.js` output saved by another browser tool |
+
+The ledger is off until you start it (`ledger add --init`, or say yes when Atelier offers). It stores, in `~/.claude/atelier/ledger.jsonl`, only a project label, the date, three colours, two font names and whether the ground is dark. `ATELIER_LEDGER=off` turns it off; `ATELIER_LEDGER=<path>` moves it.
 
 ## Files
 
@@ -42,6 +58,8 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `references/stack.md` | Platform features, frameworks, headless/component libraries, install policy, default-theme tells |
 | `references/patterns.md` | Before building and during critique: familiar patterns, in context |
 | `references/critique.md` | Capture protocol, reviewer brief, rubric, pass loop |
+| `references/evidence.md` | The tools: capture and measurement, what each check means and its limits, board, sheets, ledger, resuming |
+| `scripts/atelier.py`, `scripts/measure.js` | Capture, measurement, board, sheets, ledger |
 | `references/design-md.md` | Writing and inheriting DESIGN.md |
 
 ## Working alongside other design skills
@@ -56,6 +74,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 - The critique is still a model judging model output. A fresh reviewer reduces anchoring on the build but does not remove model bias.
 - Real photography and licensed fonts must come from you or free-licence sources. Missing assets become labelled placeholders.
 - Visual review needs a working browser tool. Without one, the report says so and the review is code-only.
+- Measurement covers what the DOM can prove. Contrast over photographs and gradients, layout quality and taste stay with the reviewer, and evidence.md lists what was not measured.
 
 - A full run is long: the validation runs cost several dollars each, and some hit the 5-hour usage limit and had to be resumed.
 

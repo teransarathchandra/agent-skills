@@ -16,6 +16,8 @@
   button { font: inherit; padding: 10px 16px; min-height: 44px; background: #14202b; color: #fff; border: 0; }
   button:disabled { background: #e6e9ec; color: #b9c0c6; }
   .deco { color: #e9edf0; font-size: 14px; }
+  .icon-btn { width: 44px; height: 44px; overflow: hidden; text-indent: -5000px; background: #14202b; color: #ccc; }
+  .hc:focus-visible { outline: 3px solid transparent; background: #ffdd00; color: #14202b; box-shadow: 0 4px #14202b; }
 </style>
 </head>
 <body>
@@ -25,6 +27,7 @@
   <main id="main">
     <p>Read the morning tide, then <a href="#b">see the full week</a> before you sail. <span class="sr-only">Low-contrast screen-reader text</span></p>
     <p class="deco" aria-hidden="true">decorative flourish text</p>
+    <p><button type="button" class="icon-btn">Search tides</button> <a class="hc" href="#c">High-contrast focus style</a></p>
     <p><button type="button">Show this week</button> <button type="button" disabled>Archived</button></p>
     <details><summary>Notes</summary><p>Hidden detail text that only shows when opened.</p></details>
     <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40'/%3E%3C/svg%3E" width="40" height="40" alt="">
