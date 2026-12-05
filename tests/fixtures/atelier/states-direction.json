@@ -1,0 +1,13 @@
+{
+  "name": "Harbour, states",
+  "display": "Georgia",
+  "body": "Verdana",
+  "ground": "#f4f1ea",
+  "ink": "#1d1f1c",
+  "accent": "#b4441c",
+  "on_accent": "#ffffff",
+  "type_sizes_max": 2,
+  "controls_max": 1,
+  "radii": [0, 4],
+  "shadows": "none"
+}

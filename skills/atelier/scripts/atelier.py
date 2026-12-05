@@ -1195,11 +1195,68 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
 
 # --------------------------------------------------------------------------- evidence assembly
 
+# Checks that do not describe a state: a menu or dialog covers the page by design, and first-viewport shares, motion,
+# spacing rhythm, unused faces and pattern signals describe the page at rest. Budgets are counted over page plus state.
+STATE_DROP_CHECKS = {"overlay"}
+STATE_DROP_RULES = {"accent", "scheme", "avoid", "motion", "spacing", "type-scale", "controls"}
+
+
+def _state_checks(m: Dict, width: int, direction: Optional[Dict], scheme: Optional[str]) -> List[Dict]:
+    found = analyse_viewport(m, width) + vision_findings(m, width) + token_findings(m, width)[0]
+    if direction:
+        for f in direction_conformance(m, direction, width, [], scheme=scheme)["findings"]:
+            rule = f["key"].split("|")[1]
+            if rule not in STATE_DROP_RULES and not f["key"].startswith("direction|face|unused|"):
+                found.append(f)
+    return [f for f in found if f["check"] not in STATE_DROP_CHECKS]
+
+
+def _sizes(m: Dict) -> set:
+    return {float(k.rsplit("|", 2)[1]) for k in (m.get("fonts") or {})}
+
+
+def state_findings(name: str, base: Dict, m: Dict, width: int, direction: Optional[Dict] = None,
+                   scheme: Optional[str] = None) -> List[Dict]:
+    """What a state (an open menu, a hover, an error) adds to its page at the same width, keyed state|<name>|<key>.
+
+    Anything the page already shows is reported once, on the page. The type-size and button-style budgets count the
+    page and the state together, so a third button style inside a dialog is the page's third style."""
+    before = {f["key"] for f in _state_checks(base, width, direction, scheme)}
+    # The page's own controls may now sit under the open menu; only targets the state adds are its to answer for.
+    page_targets = {t["selector"] for t in base.get("targets", [])}
+    out: Dict[str, Dict] = {}
+    for f in _state_checks(m, width, direction, scheme):
+        if f["check"] == "target-size" and f["where"] in page_targets:
+            continue
+        if f["key"] not in before:
+            k = f"state|{name}|{f['key']}"
+            out.setdefault(k, dict(f, key=k, what=f"[{name}] {f['what']}"))
+    d = for_scheme(direction, scheme) if direction else {}
+    if d.get("type_sizes_max"):
+        mx, page_sizes = d["type_sizes_max"], _sizes(base)
+        added = sorted(_sizes(m) - page_sizes)
+        if added and len(page_sizes) + len(added) > mx:
+            out[f"state|{name}|type-scale"] = _finding(
+                "direction", "measured", width, f"[{name}] adds {', '.join(f'{x:g}px' for x in added)}: page and state use "
+                f"{len(page_sizes) + len(added)} type sizes; the direction allows {mx}", "fonts", key=f"state|{name}|type-scale")
+    if d.get("controls_max"):
+        mx = d["controls_max"]
+        page_styles = (base.get("anatomy") or {}).get("controls") or {}
+        styles = (m.get("anatomy") or {}).get("controls") or {}
+        added = {k: v for k, v in styles.items() if k not in page_styles}
+        if added and len(page_styles) + len(added) > mx:
+            out[f"state|{name}|controls"] = _finding(
+                "direction", "measured", width, f"[{name}] adds {len(added)} button style(s) ({describe_controls(added, 3)}): page and "
+                f"state use {len(page_styles) + len(added)}; the direction allows {mx}", "controls", key=f"state|{name}|controls")
+    return list(out.values())
+
+
 def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List] = None, console: Optional[List[str]] = None,
                    pseudo: Optional[Dict[int, Dict]] = None, captures: Optional[Dict[str, str]] = None,
                    direction: Optional[Dict] = None, references: Optional[Sequence[Tuple[str, Dict, int]]] = None,
-                   scheme: Optional[str] = None, setup: Optional[List[str]] = None) -> Dict:
-    """`scheme` is the colour scheme the page was captured in; `setup` says how (theme hooks, a signed-in state), never secrets."""
+                   scheme: Optional[str] = None, setup: Optional[List[str]] = None, states: Optional[Dict[str, Dict]] = None) -> Dict:
+    """`scheme` is the colour scheme the page was captured in; `setup` says how (theme hooks, a signed-in state), never secrets.
+    `states` maps a state name to {width, action, selector, and its measurement "m" or a "navigated" path}."""
     widths = sorted(viewports, reverse=True)
     widest = viewports[widths[0]]
     findings: List[Dict] = []
@@ -1220,6 +1277,15 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
                      if f["key"][len("pseudo-locale "):] not in base_keys]
     findings += document_findings(widest)
     findings += focus_findings(focus or [])
+    state_rows = []
+    for name, st in (states or {}).items():
+        row = {"name": name, "width": st["width"], "action": st["action"], "selector": st["selector"],
+               "navigated": st.get("navigated"), "measured": "m" in st and st["width"] in viewports, "new": []}
+        if row["measured"]:
+            new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
+            findings += new
+            row["new"] = [f["key"] for f in new]
+        state_rows.append(row)
     tok, token_note = token_findings(widest, widths[0])
     findings += tok
     for line in (console or [])[:10]:
@@ -1252,6 +1318,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
                        "rows": benchmark(anatomy, [(label, s) for label, s, _ in references])} if references else None),
         "viewports": {str(w): viewports[w] for w in widths},
         "focus": focus or [],
+        "states": state_rows,
     }
 
 
@@ -1371,6 +1438,22 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         steps = [s for s in ev["focus"] if s]
         lines += ["", "## Keyboard", "", f"Tab order (first {len(steps)}): "
                   + " → ".join(f"`{s['selector']}`{'' if s.get('changed') else ' (no indicator?)'}" for s in steps)]
+    if ev.get("states"):
+        by_key = {f["key"]: f for f in ev["findings"]}
+        lines += ["", "## States", "", "Each state is measured with the page's checks; only what it adds to the page at that width is listed "
+                  "(and appears in Findings under `state|<name>|…`). Overlays and first-viewport shares are not checked in a state.", ""]
+        for st in ev["states"]:
+            head = f"- **{_cell(st['name'])}** at {st['width']} ({st['action']} `{_cell(st['selector'])}`)"
+            if st.get("navigated"):
+                lines.append(f"{head}: the {st['action']} navigated to {_cell(st['navigated'])}, so it was not measured. "
+                             "Target a control that opens something in place, or capture that page on its own.")
+            elif not st.get("measured"):
+                lines.append(f"{head}: not measured (see the runtime findings).")
+            elif not st["new"]:
+                lines.append(f"{head}: nothing new measured.")
+            else:
+                lines.append(f"{head}: {len(st['new'])} new:")
+                lines += [f"  - {by_key[k]['confidence']}: {_cell(by_key[k]['what'])} (`{_cell(by_key[k]['where'])}`)" for k in st["new"] if k in by_key]
     if ev.get("questions"):
         lines += ["", "## Pattern questions", "", "Each names a patterns.md entry this page shows. Strike it if the brief chose it; otherwise it is a finding.", ""]
         lines += [f"- **{name}**: {_cell(detail)}. Did the brief choose this?" for name, detail in ev["questions"]]
@@ -1613,6 +1696,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     init = ctx_opts.pop("init_script", None)  # theme hooks run before the page's own scripts
     script = MEASURE_JS.read_text(encoding="utf-8")
     viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
+    states: Dict[str, Dict] = {}
     landed, status = "", None
     for w in widths:
         ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
@@ -1681,12 +1765,19 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             _settle(page, min(args.settle, 600))
             page.mouse.move(0, 0)
             loc = page.locator(selector).first
+            st: Dict = {"width": w, "action": action, "selector": selector}
+            states[name] = st
             try:
                 getattr(loc, action)(timeout=5000)
                 page.wait_for_timeout(450)
                 sshot = out / f"{w}-{name}.png"
                 page.screenshot(path=str(sshot))
                 captures[f"{w} {name}"] = str(sshot)
+                if not _same_url(page.url, url):
+                    # Another page is not a state of this one. Path only: a query can carry a token.
+                    st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
+                else:
+                    st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
             except Exception as exc:  # noqa: BLE001
                 console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
         if args.pseudo_locale and w in (max(widths), min(widths)):
@@ -1717,7 +1808,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             seen.add(c)
             unique.append(c)
     return {"viewports": viewports, "pseudo": pseudo, "captures": captures, "console": unique, "focus": focus,
-            "landed": landed or url, "status": status}
+            "landed": landed or url, "status": status, "states": states}
 
 
 def theme_setup(args, scheme: Optional[str]) -> Tuple[Dict, List[str]]:
@@ -1783,7 +1874,8 @@ def cmd_capture(args) -> int:
         # Scheme, host and path only: a redirect's query or fragment can carry a token.
         setup = setup + [f"landed on {_bare(raw['landed']).split('?')[0]}"]
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
-                        captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup)
+                        captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup,
+                        states=raw["states"])
     return _write_evidence(ev, out, args.compare)
 
 
