@@ -63,6 +63,12 @@ class ContractValidation(unittest.TestCase):
         self.assertIn("needs an accent", "\n".join(at.validate_direction({"name": "x", "ground": "#fff", "ink": "#000", "accent_budget": 0.1})))
         self.assertIn("'ground' is required", "\n".join(at.validate_direction({"name": "x", "ink": "#000"})))
 
+    def test_only_likely_typos_are_errors(self):
+        d = dict(picked(), risks="may read as austere", layout="ledger columns", best_at="calm")
+        self.assertEqual(at.validate_direction(d), [])
+        self.assertEqual(at.unknown_keys(d)[1], ["risks", "layout", "best_at"])
+        self.assertIn("did you mean 'colours'", "\n".join(at.validate_direction(dict(picked(), colors={}))))
+
     def test_pattern_ids_accept_names_and_cover_every_question(self):
         self.assertEqual(at._pattern_id("Repetitive three-column cards"), "equal-cards")
         self.assertEqual(at._pattern_id(" GLASS "), "glass")
@@ -118,6 +124,29 @@ class Conformance(unittest.TestCase):
         self.assertFalse([k for k in rules(res) if "jetbrains" in k], "an unused mono face is a row, not a finding")
         loaded = conform(self.page(fonts={"Fraunces|40|400": 40, "Verdana|16|400": 400}, webfonts=["Fraunces"]), d)
         self.assertEqual(loaded["findings"], [])
+
+    def test_loader_renamed_faces_match_the_brief(self):
+        self.assertEqual(at.face_key("__Inter_Fallback_d65c78"), "inter")
+        self.assertEqual(at.face_key("__Roboto_Mono_a1b2c3"), "roboto mono")
+        self.assertEqual(at.face_key("Inter Variable"), "inter")
+        self.assertEqual(at.face_key("'IBM Plex Sans'"), "ibm plex sans")
+        d = dict(picked(), display="Fraunces", body="Inter")
+        nextjs = self.page(fonts={"__Fraunces_1a2b3c|40|400": 40, "__Inter_d65c78|16|400": 400},
+                           webfonts=["__Fraunces_1a2b3c", "__Inter_d65c78", "__Inter_Fallback_d65c78"])
+        self.assertEqual(conform(nextjs, d)["findings"], [])
+        fontsource = self.page(fonts={"Fraunces Variable|40|400": 40, "Inter Variable|16|400": 400},
+                               webfonts=["Fraunces Variable", "Inter Variable"])
+        self.assertEqual(conform(fontsource, d)["findings"], [])
+
+    def test_translucent_tokens_render_over_the_ground(self):
+        palette, missing = at.declared_colours(dict(picked(), colours={"line": "--hairline"}), {"--hairline": [0, 0, 0, 0.1]})
+        self.assertEqual(missing, [])
+        self.assertEqual(palette["line"], at.rgb_to_hex([0.9 * c for c in at.hex_to_rgb("#f4f1ea")]))
+
+    def test_too_few_gaps_are_not_judged(self):
+        res = conform(self.page(anatomy=anatomy(gaps={"13": 3})))
+        self.assertFalse([k for k in rules(res) if "spacing" in k])
+        self.assertEqual([r["result"] for r in res["rows"] if r["aspect"] == "Spacing"], ["not measured"])
 
     def test_tints_of_declared_colours_are_in_palette(self):
         hairline = at.rgb_to_hex([round(0.15 * i + 0.85 * g) for i, g in zip(at.hex_to_rgb("#1d1f1c"), at.hex_to_rgb("#f4f1ea"))])
@@ -285,6 +314,10 @@ class Benchmark(unittest.TestCase):
             junk.write_text("{}", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 at.load_references([str(junk)])
+            with contextlib.redirect_stderr(io.StringIO()) as err:  # an unmatched glob means "no references yet"
+                self.assertEqual(at.load_references([str(Path(tmp) / "references" / "*" / "evidence.json")]), [])
+            self.assertIn("matched no files", err.getvalue())
+            self.assertIsNone(at.build_evidence("page", {1440: measure()}, references=[])["benchmark"])
 
 
 @unittest.skipUnless(browser_available(), "Playwright with Chromium is not installed")
@@ -330,6 +363,38 @@ class DirectionEndToEnd(unittest.TestCase):
         self.assertTrue(rows["type_sizes"]["note"].startswith("above"))
         self.assertTrue(rows["accent_share"]["note"].startswith("above"))
         self.assertEqual(rows["faces"]["note"], "")
+
+    def measure_html(self, body, call="atelierMeasure()"):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1000, "height": 800})
+            page.set_content(f'<!DOCTYPE html><html lang="en"><body style="margin:0;background:#ffffff">{body}</body></html>')
+            page.evaluate((SCRIPT.parent / "measure.js").read_text(encoding="utf-8"))
+            result = page.evaluate(call)
+            browser.close()
+        return result
+
+    def test_percentage_radii_and_nested_fills(self):
+        m = self.measure_html('<div style="box-sizing:border-box;background:#b4441c;height:400px;padding:40px">'
+                              '<div style="background:#ffffff;width:500px;height:200px;border-radius:8px">card</div>'
+                              '<div style="width:120px;height:120px;border-radius:50%;background:#1d1f1c"></div></div>')
+        a = m["anatomy"]
+        self.assertIn("pill", a["radii"], "border-radius: 50% is a circle, not 50px")
+        self.assertNotIn("50", a["radii"])
+        accent = a["viewportFills"]["#b4441c"]
+        self.assertEqual(accent, 1000 * 400 - 500 * 200 - 120 * 120, "a nested fill is taken out of the fill it covers")
+
+    def test_an_anatomy_failure_keeps_the_other_checks(self):
+        # Break only the anatomy pass (the one caller of matches), and only during the call: Playwright uses it too.
+        m = self.measure_html('<p style="color:#bbbbbb">Faint text that must still be measured.</p>',
+                              call="""() => { const orig = Element.prototype.matches;
+                                      Element.prototype.matches = function () { throw new Error('boom'); };
+                                      try { return atelierMeasure(); } finally { Element.prototype.matches = orig; } }""")
+        self.assertIsNone(m["anatomy"])
+        self.assertIn("boom", m["anatomyError"])
+        self.assertTrue(m["text"], "contrast data must survive")
+        self.assertIn("the measurement failed (", at.render_markdown(at.build_evidence("page", {1000: m})))
 
     def test_vision_captures(self):
         out = self.root / "violating"

@@ -298,7 +298,9 @@
       var c = el ? rgba(getComputedStyle(el).backgroundColor) : null;
       if (c && c[3] >= 0.5) rootPaint = hex(c);
     });
+    // paintOf: the fill each element shows through ({colour, counted}); counted = an element's fill already in viewportFills.
     var paintOf = new Map();
+    var rootFill = { colour: rootPaint, counted: false };
     var all = [root].concat(Array.prototype.slice.call(root.getElementsByTagName("*")));
     var pairs = 0;
     function inViewportArea(r) {
@@ -306,27 +308,37 @@
       var left = Math.max(r.left, 0), right = Math.min(r.right, vw);
       return bottom > top && right > left ? (bottom - top) * (right - left) : 0;
     }
+    /** Top-left corner radius in px; percentages resolve against the box, and 50% or more is a pill. */
+    function radiusOf(cs, r) {
+      var v = cs.borderTopLeftRadius || "0";
+      var px = /%$/.test(v.split(" ")[0]) ? parseFloat(v) / 100 * Math.min(r.width, r.height) : parseFloat(v) || 0;
+      return px > 0 && px >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : Math.round(px);
+    }
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
       var cs = getComputedStyle(el);
-      var inherited = paintOf.has(el.parentElement) ? paintOf.get(el.parentElement) : rootPaint;
+      var inherited = paintOf.has(el.parentElement) ? paintOf.get(el.parentElement) : rootFill;
       var bg = rgba(cs.backgroundColor);
       var own = bg && bg[3] >= 0.5 ? hex(bg) : null;
-      paintOf.set(el, own || inherited);
+      var painted = !!own && own !== inherited.colour;
+      paintOf.set(el, painted ? { colour: own, counted: false } : inherited);
       if (cs.display === "none" || cs.visibility === "hidden") continue;
       var r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
-      var painted = own && own !== inherited;
       if (painted) {
         var a = inViewportArea(r);
-        if (a > 0) out.viewportFills[own] = (out.viewportFills[own] || 0) + a;
+        if (a > 0) {
+          out.viewportFills[own] = (out.viewportFills[own] || 0) + a;
+          paintOf.get(el).counted = true;
+          // What this fill covers is no longer the ancestor's colour on screen.
+          if (inherited.counted) out.viewportFills[inherited.colour] -= a;
+        }
       }
       var bw = parseFloat(cs.borderTopWidth) || 0, bc = rgba(cs.borderTopColor);
       var bordered = bw > 0 && cs.borderTopStyle !== "none" && bc && bc[3] >= 0.5;
       var shadowed = cs.boxShadow && cs.boxShadow !== "none";
       if ((painted || bordered || shadowed) && Math.min(r.width, r.height) >= 8) {
-        var rad = parseFloat(cs.borderTopLeftRadius) || 0;
-        var rk = rad > 0 && rad >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : String(Math.round(rad));
+        var rk = String(radiusOf(cs, r));
         if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el) };
         out.radii[rk].count++;
       }
@@ -350,8 +362,7 @@
         var padX = parseFloat(cs.paddingLeft) || 0;
         var styled = el.tagName !== "A" || ((painted || bordered) && padX >= 6);
         if (styled) {
-          var rr = parseFloat(cs.borderTopLeftRadius) || 0;
-          var sig = [painted ? own : "none", hex(rgba(cs.color) || [0, 0, 0, 1]), rr > 0 && rr >= r.height / 2 - 1 ? "pill" : Math.round(rr),
+          var sig = [painted ? own : "none", hex(rgba(cs.color) || [0, 0, 0, 1]), radiusOf(cs, r),
             bordered ? Math.round(bw) + " " + hex(bc) : "no border", parseFloat(cs.fontSize), cs.fontWeight,
             Math.round(r.height / 4) * 4, cs.textTransform].join("|");
           if (!out.controls[sig]) out.controls[sig] = { count: 0, selector: selectorOf(el), text: sample(el.textContent || el.value || "") };
@@ -384,7 +395,10 @@
       if (b.width >= 24 && b.height >= 24 && b.top + sy < vh && b.bottom + sy > 0 && visible(m)) out.elements++;
     });
     out.textArea = Math.round(out.textArea);
-    Object.keys(out.viewportFills).forEach(function (k) { out.viewportFills[k] = Math.round(out.viewportFills[k]); });
+    Object.keys(out.viewportFills).forEach(function (k) {
+      var v = Math.round(out.viewportFills[k]);
+      if (v > 0) out.viewportFills[k] = v; else delete out.viewportFills[k];
+    });
     return out;
   }
 
@@ -615,7 +629,8 @@
       };
     }
 
-    result.anatomy = anatomy(vw, vh);
+    // A failure here must never cost the page its contrast, focus and other checks.
+    try { result.anatomy = anatomy(vw, vh); } catch (e) { result.anatomy = null; result.anatomyError = String(e && e.message || e).slice(0, 160); }
     result.tokens = tokens();
     result.webfonts = [];
     if (document.fonts) {

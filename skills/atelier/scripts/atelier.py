@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as _dt
+import difflib
 import html
 import json
 import math
@@ -584,7 +585,7 @@ def anatomy_summary(m: Dict, accent: Optional[str] = None) -> Dict:
     for key, chars in (m.get("fonts") or {}).items():
         family, size, _weight = key.rsplit("|", 2)
         sizes[float(size)] = sizes.get(float(size), 0) + chars
-        families[family] = families.get(family, 0) + chars
+        families[face_key(family)] = families.get(face_key(family), 0) + chars
     ordered = sorted(sizes)
     steps = [b / a for a, b in zip(ordered, ordered[1:]) if a > 0]
     body = max(sizes, key=sizes.get) if sizes else None
@@ -685,6 +686,10 @@ def load_references(paths: Sequence[str]) -> List[Tuple[str, Dict, int]]:
     out = []
     for p in paths:
         path = Path(p)
+        if not path.is_file() and any(ch in p for ch in "*?["):
+            # bash passes an unmatched glob through literally: no reference captures yet, not an error.
+            print(f"note: --references {p} matched no files; comparing without references", file=sys.stderr)
+            continue
         if not path.is_file():
             sys.exit(f"--references: no such file: {p}")
         try:
@@ -747,6 +752,31 @@ def _is_hex(value) -> bool:
         return False
 
 
+def face_key(name: str) -> str:
+    """Comparable family name: next/font's '__Inter_Fallback_d65c78' and Fontsource's 'Inter Variable' are both 'inter'."""
+    n = name.strip().strip("'\"").lower()
+    n = re.sub(r"^__", "", n)
+    n = re.sub(r"_[0-9a-f]{5,8}$", "", n)
+    n = re.sub(r"_fallback$", "", n)
+    n = re.sub(r"\s+variable$", "", n.replace("_", " "))
+    return n.strip()
+
+
+def unknown_keys(d: Dict) -> Tuple[List[str], List[str]]:
+    """(likely typos of a known key, other keys the checks ignore). Only typos are errors, so a board file
+    that also records a direction's 'risks' or 'layout' still works."""
+    typos, ignored = [], []
+    for k in d:
+        if k in DIRECTION_KEYS:
+            continue
+        close = difflib.get_close_matches(k, sorted(DIRECTION_KEYS), n=1, cutoff=0.8)
+        if close:
+            typos.append(f"unknown key {k!r} (did you mean {close[0]!r}?)")
+        else:
+            ignored.append(k)
+    return typos, ignored
+
+
 def _pattern_id(value: str) -> Optional[str]:
     v = str(value).strip().lower()
     if v in PATTERN_IDS:
@@ -759,7 +789,7 @@ def validate_direction(d: Dict) -> List[str]:
     if not isinstance(d, dict):
         return ["a direction must be a JSON object"]
     label = d.get("name") or "direction"
-    errs = [f"{label}: unknown key {k!r} (known: {', '.join(sorted(DIRECTION_KEYS))})" for k in d if k not in DIRECTION_KEYS]
+    errs = [f"{label}: {t}" for t in unknown_keys(d)[0]]
     for k in ("name", "ground", "ink"):
         if not d.get(k):
             errs.append(f"{label}: {k!r} is required")
@@ -840,20 +870,28 @@ def load_direction(path: str) -> Dict:
     errs = validate_direction(d)
     if errs:
         sys.exit("--direction " + path + ":\n  " + "\n  ".join(errs))
+    ignored = unknown_keys(d)[1]
+    if ignored:
+        print(f"note: {d['name']}: keys not used by the checks: {', '.join(ignored)}", file=sys.stderr)
     return d
 
 
 def declared_colours(d: Dict, tokens: Dict[str, Sequence[int]]) -> Tuple[Dict[str, str], List[str]]:
-    """{role: hex} for the role colours and extra colours, resolving custom property names; and the names not found."""
+    """{role: hex} for the role colours and extra colours, resolving custom property names; and the names not found.
+
+    A translucent token (a hairline at 10% ink) is composited over the declared ground, as it would render there."""
     out, missing = {}, []
     for k in DIRECTION_ROLES:
         if d.get(k):
             out[k] = rgb_to_hex(hex_to_rgb(d[k]))
+    ground = hex_to_rgb(out["ground"]) if "ground" in out else (255, 255, 255)
     for role, v in (d.get("colours") or {}).items():
         if _is_hex(v):
             out[role] = rgb_to_hex(hex_to_rgb(v))
         elif v in tokens:
-            out[role] = rgb_to_hex(tokens[v][:3])
+            t = tokens[v]
+            alpha = float(t[3]) if len(t) > 3 else 1.0
+            out[role] = rgb_to_hex([alpha * t[j] + (1 - alpha) * ground[j] for j in range(3)])
         else:
             missing.append(f"{role} ({v})")
     return out, missing
@@ -904,22 +942,23 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
     def find(rule: str, confidence: str, what: str, where: str = "", key: str = "") -> None:
         findings.append(_finding("direction", confidence, width, what, where, key=f"direction|{rule}|{key or where}"))
 
-    tokens = {k: tuple(v[:3]) for k, v in ((m.get("tokens") or {}).get("colours") or {}).items()}
+    tokens = (m.get("tokens") or {}).get("colours") or {}
     vw, vh = m["viewport"]["width"], m["viewport"]["height"]
     anat = m.get("anatomy")
 
     # Faces: declared faces used and loaded; nothing else rendered.
-    families: Dict[str, int] = {}
+    families: Dict[str, int] = {}  # by face_key, so loader-renamed families match the names the brief uses
+    shown: Dict[str, str] = {}
     for key, chars in (m.get("fonts") or {}).items():
         fam = key.rsplit("|", 2)[0]
-        families[fam] = families.get(fam, 0) + chars
-    lower = {f.lower(): f for f in families}
-    loaded = {w.lower() for w in m.get("webfonts", [])}
+        families[face_key(fam)] = families.get(face_key(fam), 0) + chars
+        shown.setdefault(face_key(fam), fam)
+    loaded = {face_key(w) for w in m.get("webfonts", [])}
     declared_faces = {r: d[r] for r in ("display", "body", "mono") if d.get(r)}
-    allowed = {f.lower() for f in list(declared_faces.values()) + list(d.get("extra_faces", []))}
+    allowed = {face_key(f) for f in list(declared_faces.values()) + list(d.get("extra_faces", []))}
     for role, face in declared_faces.items():
-        fl = face.lower()
-        if fl not in lower:
+        fl = face_key(face)
+        if fl not in families:
             row(f"{role.capitalize()} face", face, "not used", "off" if role != "mono" else "not used")
             if role != "mono":
                 find("face", "measured", f"the direction's {role} face {face} is not used on the page", "fonts", key=f"unused|{fl}")
@@ -928,13 +967,13 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
             find("face", "measured", f"the direction's {role} face {face} never loaded, so the page shows a fallback "
                  "(it may be installed on this machine; visitors will not have it)", "fonts", key=f"fallback|{fl}")
         else:
-            row(f"{role.capitalize()} face", face, f"{families[lower[fl]]} characters", "ok")
+            row(f"{role.capitalize()} face", face, f"{families[fl]} characters", "ok")
     if declared_faces:
-        for fam, chars in sorted(families.items(), key=lambda fc: -fc[1]):
-            if fam.lower() not in allowed:
-                row("Other face", "none", f"{fam}, {chars} characters", "off")
-                find("face", "measured", f"{fam} sets {chars} characters; the direction's faces are {', '.join(declared_faces.values())}",
-                     "fonts", key=f"extra|{fam.lower()}")
+        for fk, chars in sorted(families.items(), key=lambda fc: -fc[1]):
+            if fk not in allowed:
+                row("Other face", "none", f"{shown[fk]}, {chars} characters", "off")
+                find("face", "measured", f"{shown[fk]} sets {chars} characters; the direction's faces are {', '.join(declared_faces.values())}",
+                     "fonts", key=f"extra|{fk}")
 
     # Colours: the ground, and every rendered colour against the declared palette and its mixes.
     palette, missing = declared_colours(d, tokens)
@@ -988,13 +1027,13 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
         base = d["spacing_base"]
         gaps = {int(g): n for g, n in ((anat or {}).get("gaps") or {}).items()}
         total = sum(gaps.values())
-        if anat is None or not total:
-            row("Spacing", f"multiples of {base}px", "no stacked gaps measured", "not measured")
+        if anat is None or total < 5:
+            row("Spacing", f"multiples of {base}px", f"{total} stacked gaps measured, too few to judge", "not measured")
         else:
             offscale = sorted(((n, g) for g, n in gaps.items() if not _on_scale(g, base)), reverse=True)
             share_off = sum(n for n, _ in offscale) / total
             row("Spacing", f"multiples of {base}px", f"{(1 - share_off) * 100:.0f}% of {total} vertical gaps", "ok" if share_off <= 0.2 else "off")
-            if share_off > 0.2 and total >= 5:
+            if share_off > 0.2:
                 find("spacing", "uncertain", f"{share_off * 100:.0f}% of vertical gaps are off the {base}px scale: "
                      + ", ".join(f"{g}px x{n}" for n, g in offscale[:5]), "layout")
     if d.get("radii"):
@@ -1173,7 +1212,8 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         lines.append(f"- {widest['document']['iframes']} iframe(s) not measured.")
     lines.append(f"- Token adherence: {ev['token_note']}.")
     if not widest.get("anatomy"):
-        lines.append("- Anatomy (accent share, text density, gaps, radii, button styles): not in this measurement; rerun with the current measure.js.")
+        why = f"the measurement failed ({widest['anatomyError']})" if widest.get("anatomyError") else "rerun with the current measure.js"
+        lines.append(f"- Anatomy (accent share, text density, gaps, radii, button styles): not in this measurement; {why}.")
     lines.append("- Layout similarity, imagery quality and taste: for the reviewer, from the captures.")
     contrast = sorted(widest.get("text", []), key=lambda g: g["ratio"])[:12]
     if contrast:
@@ -1510,6 +1550,7 @@ def cmd_capture(args) -> int:
                 page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
             if args.vision and w == max(widths):
                 # Chromium simulates the deficiency at paint time; screenshots for the reviewer, first viewport only.
+                cdp = None
                 try:
                     cdp = ctx.new_cdp_session(page)
                     page.evaluate("scrollTo(0, 0)")
@@ -1518,9 +1559,16 @@ def cmd_capture(args) -> int:
                         vshot = out / f"{w}-vision-{kind}.png"
                         page.screenshot(path=str(vshot))
                         captures[f"{w} vision {kind}"] = str(vshot)
-                    cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": "none"})
                 except Exception as exc:  # noqa: BLE001 - CDP is Chromium-only
                     console.append(f"vision captures not taken: {str(exc).splitlines()[0][:100]}")
+                finally:
+                    # Never let a simulation leak into the state and pseudo-locale captures that follow.
+                    if cdp is not None:
+                        try:
+                            cdp.send("Emulation.setEmulatedVisionDeficiency", {"type": "none"})
+                            cdp.detach()
+                        except Exception:  # noqa: BLE001
+                            pass
             for sw, name, action, selector in args.state:
                 if sw != w:
                     continue
@@ -1713,6 +1761,10 @@ def cmd_board(args) -> int:
         errs.append("more than one direction is marked \"picked\": true")
     if errs:
         sys.exit("directions.json:\n  " + "\n  ".join(errs))
+    for d in directions:
+        ignored = unknown_keys(d)[1]
+        if ignored:
+            print(f"note: {d['name']}: kept but not drawn or checked: {', '.join(ignored)}", file=sys.stderr)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     page_path = out / "board.html"

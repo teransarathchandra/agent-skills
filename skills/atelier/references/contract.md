@@ -18,7 +18,7 @@ The contract is the picked entry of `review/directions.json`, the same file the 
 python <skill>/scripts/atelier.py capture <url> --out review/pass1 --direction review/directions.json
 ```
 
-`report` takes `--direction` too. The file is validated before the browser starts; an unknown key or a bad value stops the run with every problem listed, so a typo can never silently switch a check off.
+`report` takes `--direction` too. The file is validated before the browser starts; a bad value, or a key that looks like a misspelt field (`acent`, `colors`), stops the run with every problem listed, so a typo can never silently switch a check off. Other keys (a direction's `risks` or `layout` notes) are kept and ignored, with a note.
 
 ## Fields
 
@@ -26,10 +26,10 @@ python <skill>/scripts/atelier.py capture <url> --out review/pass1 --direction r
 
 | Field | Example | Meaning |
 |---|---|---|
-| `display`, `body`, `mono` | `"Fraunces"` | Font families. Display and body must be used on the page; mono may be unused |
+| `display`, `body`, `mono` | `"Fraunces"` | Font families. Display and body must be used on the page; mono may be unused. Loader renames match the plain name (next/font's `__Fraunces_1a2b3c`, Fontsource's `Fraunces Variable`) |
 | `extra_faces` | `["Material Symbols"]` | Other families allowed to render (icon fonts, a brand face in the logo) |
 | `ground`, `ink`, `muted`, `accent`, `on_accent` | `"#f4f1ea"` | Role colours, hex (the board needs real values) |
-| `colours` | `{"ok": "--status-ok", "rule": "#d8d2c4"}` | Other colours the direction allows, hex or a `:root` custom property name, so status and chart colours are not duplicated from the code |
+| `colours` | `{"ok": "--status-ok", "rule": "#d8d2c4"}` | Other colours the direction allows, hex or a `:root` custom property name, so status and chart colours are not duplicated from the code. A translucent token counts as it renders over the ground |
 | `accent_budget` | `0.05` | Most of the first viewport the accent may paint, as a share (fills, not accent text) |
 | `type_sizes_max` | `5` | Most distinct font sizes on the page |
 | `spacing_base` | `8` | Vertical gaps between stacked blocks should be multiples of this |
@@ -76,7 +76,7 @@ A `direction` finding is handled like any other: measured ones are fixed or expl
 
 ## Limits
 
-- Accent share counts painted fills in the first viewport; accent text and SVG fills are not counted, and nested fills of the same colour count once.
+- Accent share counts painted fills in the first viewport; accent text and SVG fills are not counted. A fill nested in another counts once, and is taken out of the fill it covers; overlapping siblings (an absolutely positioned badge over a banner) can still overlap.
 - Spacing reads gaps between stacked siblings, not padding or horizontal gaps.
 - Faces are read from each element's first declared family, and "loaded" means the page's `document.fonts` loaded it. A face installed on the capturing machine but not served as a web font is reported as a fallback, because visitors will not have it; system faces (Georgia, Verdana, system-ui) are exempt.
 - Everything is measured at the widest captured width; responsive variants are judged from the captures.
