@@ -172,7 +172,7 @@ The direction board, with a deliberately failing third palette:
 | Same site with the direction's dark scheme, which the site lacks | One finding: the dark theme did not render on any of the routes. No palette findings, and no duplicated budgets |
 | Dark theme by media query, `--dark-class dark`, `--dark-storage theme=dark` (fixtures) | All three render the dark ground and pass the dark palette; the class page without a hook gives the single "did not render" finding |
 | Signed-in test server (127.0.0.1): no session | Routes redirected to `/login?return_to=…` measured once and reported as a wall |
-| Same server with `--storage-state` | Every route measured; the server never saw `/logout` although the home page links to it; the session token and the state file's path appear in no written file; a 404 route is flagged |
+| Same server with `--storage-state` | Named routes all measured; `--discover` refused while signed in; the session token and the state file's path appear in no written file; a 404 route is flagged. Signed-out discovery on the same server never requested `/logout` although the home page links to it |
 | Real site: nextjs.org, 4 routes, light and dark | Both themes rendered through `prefers-color-scheme` (grounds #fafafa and #000000). next/font's Geist faces were read. Across the routes: 12 type sizes, 19 button styles, and the same placeholder-contrast and overlay findings on all 4 routes. 37 s for 8 captures |
 | Real site: GitHub signed-in routes, no session | 2 of 3 routes landed on `/login` (different `return_to` queries) and were measured once; `/settings/billing` answered 404 and was flagged |
 | Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |

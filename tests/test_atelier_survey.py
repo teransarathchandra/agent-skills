@@ -103,6 +103,13 @@ class Schemes(unittest.TestCase):
         self.assertIsNone(at.scheme_not_rendered(m, direction(), None))
         self.assertIsNone(at.scheme_not_rendered(measure(ground="#15171a"), direction(), "dark"))
 
+    def test_accent_share_uses_the_scheme_accent(self):
+        m = measure(ground="#15171a", anatomy=anatomy(viewportFills={"#e07a4f": 1440 * 900 * 0.2, "#15171a": 1440 * 900 * 0.8}))
+        dark = at.build_evidence("x", {1440: m}, direction=direction(), scheme="dark")
+        self.assertAlmostEqual(dark["anatomy"]["accent_share"], 0.2, places=2)
+        light = at.build_evidence("x", {1440: m}, direction=direction())
+        self.assertFalse(light["anatomy"]["accent_share"], "the light accent is not on the page")
+
     def test_controls_budget_on_one_page(self):
         m = measure(anatomy=anatomy(controls={k: {"count": 2, "selector": "button", "text": "x"} for k in (BTN, GHOST, SQUARE)}))
         res = at.direction_conformance(m, direction(), 1440, [])
@@ -174,13 +181,30 @@ class Routes(unittest.TestCase):
         start = "https://ex.com/"
         hrefs = ["/pricing", "/pricing?x=1", "/pricing#plans", "https://EX.com/docs/", "/logout", "/account/sign-out", "/users/3/delete",
                  "/Unsubscribe", "/report.pdf", "/logo.svg", "mailto:a@b.c", "javascript:void(0)", "https://other.com/", "/", "#top",
-                 "/blog/post.html", "/a", "/b"]
+                 "/blog/post.html", "/a", "/b", "/billing/cancel", "/admin/impersonate/4", "/settings/disable-2fa"]
         self.assertEqual(at.discover_routes(start, hrefs, 10),
                          ["https://ex.com/pricing", "https://ex.com/docs/", "https://ex.com/blog/post.html", "https://ex.com/a", "https://ex.com/b"])
         self.assertEqual(len(at.discover_routes(start, hrefs, 2)), 2)
         local = "file:///srv/site/index.html"
         self.assertEqual(at.discover_routes(local, ["pricing.html", "../up.html", "file:///etc/passwd", "logout.html"], 5),
                          ["file:///srv/site/pricing.html"])
+
+    def test_hash_routes_are_routes_and_anchors_are_not(self):
+        self.assertEqual(at.resolve_routes("http://app/#/home", ["/#/settings", "/#!/billing", "/#top"]),
+                         ["http://app/#/home", "http://app/#/settings", "http://app/#!/billing", "http://app/"])
+        self.assertEqual(at.discover_routes("http://app/", ["#/settings", "#top", "/#/settings", "#/account/delete"], 5),
+                         ["http://app/#/settings"])
+        self.assertEqual(at.route_label("http://app/#/settings", "http://app/"), "/#/settings")
+        self.assertEqual(at.route_slug("/#/settings"), "settings")
+        self.assertEqual(at.route_slug("/#!/billing/plans"), "billing-plans")
+
+    def test_normalisation_is_not_a_redirect(self):
+        for a, b in (("http://Ex.com/pricing", "http://ex.com/pricing/"), ("https://ex.com:443/a%20b", "https://ex.com/a b"),
+                     ("http://ex.com:80/", "http://ex.com"), ("http://ex.com/a#top", "http://ex.com/a")):
+            self.assertTrue(at._same_url(a, b), (a, b))
+        for a, b in (("http://ex.com/a", "http://ex.com/login"), ("http://ex.com/a?x=1", "http://ex.com/a"),
+                     ("http://ex.com/#/a", "http://ex.com/#/b"), ("http://ex.com:8080/", "http://ex.com/")):
+            self.assertFalse(at._same_url(a, b), (a, b))
 
     def test_slugs_cannot_leave_the_output_folder(self):
         for label in ("/../../etc/passwd", "/..", "/a/./b", "/%2e%2e/x", "/ü/ß", "/a?b=../c"):
@@ -370,11 +394,13 @@ class SurveyEndToEnd(unittest.TestCase):
                                                   "httpOnly": True, "secure": False, "sameSite": "Lax"}], "origins": []}), encoding="utf-8")
         out = self.root / "signed-in"
         _App.seen = []
-        run(["survey", self.base + "/", "--out", str(out), "--discover", "--storage-state", str(state), "--settle", "100"])
+        with self.assertRaises(SystemExit) as e:
+            run(["survey", self.base + "/", "--out", str(out), "--discover", "--storage-state", str(state)])
+        self.assertIn("--discover is off while signed in", str(e.exception))
+        run(["survey", self.base + "/", "--out", str(out), "--routes", "/pricing", "/docs", "--storage-state", str(state), "--settle", "100"])
         sv = json.loads((out / "survey.json").read_text(encoding="utf-8"))
         self.assertIsNone(sv["wall"])
         self.assertEqual([r["route"] for r in sv["routes"]], ["/", "/pricing", "/docs"])
-        self.assertNotIn("/logout", _App.seen, "a survey never follows a sign-out link")
         self.assertNotIn("/login", _App.seen)
         self.assertEqual(sv["setup"], ["signed in with --storage-state"])
         self.assertNotIn("survey|wall", {f["key"] for f in sv["findings"]})
@@ -382,6 +408,27 @@ class SurveyEndToEnd(unittest.TestCase):
         self.assertNotIn(TOKEN, written)
         self.assertNotIn(str(state), written, "the storage state's path is not recorded either")
         self.assertFalse([p for p in out.rglob("*.json") if p.name not in ("survey.json", "evidence.json")], "nothing is copied")
+
+    def test_discovery_never_requests_a_sign_out_link(self):
+        _App.seen = []
+        run(["survey", self.base + "/", "--out", str(self.root / "disc"), "--discover", "--settle", "100"])
+        self.assertIn("/", _App.seen)
+        self.assertNotIn("/logout", _App.seen)
+
+    def test_a_folder_the_survey_did_not_make_is_never_removed(self):
+        out = self.root / "keep"
+        (out / "docs").mkdir(parents=True)
+        (out / "docs" / "notes.txt").write_text("mine", encoding="utf-8")
+        run(["survey", self.base + "/", "--out", str(out), "--routes", "/pricing", "/docs", "--settle", "100"])
+        self.assertEqual((out / "docs" / "notes.txt").read_text(encoding="utf-8"), "mine", "a same-page route keeps a folder it found")
+        self.assertFalse((out / "pricing").exists(), "a folder this run made for a same-page route is removed")
+
+    def test_named_routes_are_never_cut(self):
+        out = self.root / "many"
+        run(["survey", str(SITE / "index.html"), "--out", str(out), "--routes", "pricing.html", "docs/guide.html", "--max-routes", "1",
+             "--discover", "--schemes", "light", "--settle", "100"])
+        sv = json.loads((out / "survey.json").read_text(encoding="utf-8"))
+        self.assertEqual([r["route"] for r in sv["routes"]], ["/index.html", "/pricing.html", "/docs/guide.html"])
 
     def test_an_error_route_is_flagged(self):
         state = self.root / "auth404.json"
@@ -398,7 +445,7 @@ class SurveyEndToEnd(unittest.TestCase):
         out = self.root / "landed"
         run(["capture", self.base + "/pricing", "--out", str(out), "--widths", "1440", "--settle", "100", "--tabs", "0", "--no-reduced-motion"])
         ev = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
-        self.assertTrue(any(s.startswith("landed on ") and "/login?return_to=" in s for s in ev["setup"]), ev["setup"])
+        self.assertIn(f"landed on {self.base}/login", ev["setup"], "scheme, host and path only: no query, which can carry a token")
 
     def test_dark_theme_hooks(self):
         common = ["--widths", "1440", "--settle", "100", "--tabs", "0", "--no-reduced-motion", "--scheme", "dark", "--direction", str(SITE_DIRECTION)]

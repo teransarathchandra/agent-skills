@@ -1234,7 +1234,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         f.pop("width")
         merged[f["key"]] = f
     order = {"measured": 0, "uncertain": 1, "unmeasurable": 2}
-    anatomy = anatomy_summary(widest, accent=(direction or {}).get("accent"))
+    anatomy = anatomy_summary(widest, accent=for_scheme(direction, scheme).get("accent") if direction else None)
     return {
         "target": target,
         "captured_at": _dt.datetime.now().replace(microsecond=0).isoformat(),
@@ -1779,8 +1779,9 @@ def cmd_capture(args) -> int:
         browser = p.chromium.launch()
         raw = capture_page(browser, url, out, args, widths, opts)
         browser.close()
-    if raw["landed"].split("#")[0] != url.split("#")[0]:
-        setup = setup + [f"landed on {raw['landed']}"]
+    if not _same_url(raw["landed"], url):
+        # Scheme, host and path only: a redirect's query or fragment can carry a token.
+        setup = setup + [f"landed on {_bare(raw['landed']).split('?')[0]}"]
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
                         captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup)
     return _write_evidence(ev, out, args.compare)
@@ -1804,7 +1805,11 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
 # ---- survey: many routes, one product -------------------------------------------------------------------------------
 
 # Links a survey never follows: they can sign the session out or change data.
-DESTRUCTIVE = re.compile(r"log[-_]?out|sign[-_]?out|log[-_]?off|delete|remove|destroy|unsubscribe|deactivate|revoke|reset", re.I)
+DESTRUCTIVE = re.compile(
+    r"log[-_]?(out|off)|sign[-_]?(out|off)|delete|remove|destroy|purge|wipe|erase|unsubscribe|deactivate|disable|enable|"
+    r"revoke|reset|cancel|archive|disconnect|unlink|leave|terminate|close|approve|reject|decline|accept|confirm|verify|"
+    r"toggle|switch|activate|checkout|purchase|pay|order|transfer|send|publish|invite|impersonate|sudo|undo|clear|flush",
+    re.I)
 PAGE_EXTENSIONS = ("", ".html", ".htm", ".php", ".asp", ".aspx")
 
 
@@ -1823,10 +1828,26 @@ def same_site(url: str, start: str) -> bool:
     return here == origin and (u.path or "/").startswith(prefix)
 
 
+def _hash_route(fragment: str) -> bool:
+    """#/settings and #!/settings are routes in a hash-routed app; #main is an anchor."""
+    return fragment.startswith(("/", "!/"))
+
+
 def _bare(url: str) -> str:
-    """The URL without its fragment (and with an empty path written as /)."""
+    """The URL without an anchor (a hash route is kept), with an empty path written as /."""
     u = urllib.parse.urlsplit(url)
-    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, ""))
+    return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, u.fragment if _hash_route(u.fragment) else ""))
+
+
+def _same_url(a: str, b: str) -> bool:
+    """Equal after the normalisations a server or browser makes without redirecting: host case, a default port,
+    a trailing slash, percent-encoding."""
+    def norm(url: str) -> Tuple:
+        u = urllib.parse.urlsplit(_bare(url))
+        port = u.port if u.port not in (None, 80 if u.scheme == "http" else 443 if u.scheme == "https" else None) else None
+        path = urllib.parse.unquote(u.path).rstrip("/") or "/"
+        return (u.scheme, (u.hostname or "").lower(), port, path, u.query, urllib.parse.unquote(u.fragment))
+    return norm(a) == norm(b)
 
 
 def resolve_routes(start: str, routes: Sequence[str]) -> List[str]:
@@ -1862,9 +1883,11 @@ def discover_routes(start: str, hrefs: Iterable[str], limit: int) -> List[str]:
             continue
         if u.scheme not in ("http", "https", "file"):
             continue
-        url = urllib.parse.urlunsplit((u.scheme, u.netloc.lower(), u.path or "/", "", ""))  # path only: ?action=... is never followed
+        # Path only (?action=... is never followed), plus a hash route (#/settings), never an anchor.
+        frag = u.fragment if _hash_route(u.fragment) else ""
+        url = urllib.parse.urlunsplit((u.scheme, u.netloc.lower(), u.path or "/", "", frag))
         ext = os.path.splitext(u.path.rsplit("/", 1)[-1])[1].lower()
-        if (ext not in PAGE_EXTENSIONS or DESTRUCTIVE.search(urllib.parse.unquote(u.path))
+        if (ext not in PAGE_EXTENSIONS or DESTRUCTIVE.search(urllib.parse.unquote(u.path + "#" + frag))
                 or not same_site(url, start) or url == _bare(start) or url in found):
             continue
         found.append(url)
@@ -1877,12 +1900,12 @@ def route_label(url: str, start: str) -> str:
     path = u.path or "/"
     if u.scheme == "file":
         path = "/" + path[len(_origin_root(start)[1]):]
-    return path + (f"?{u.query}" if u.query else "")
+    return path + (f"?{u.query}" if u.query else "") + (f"#{u.fragment}" if _hash_route(u.fragment) else "")
 
 
 def route_slug(label: str, taken: Iterable[str] = ()) -> str:
     """A folder name for a route: lower-case letters, digits, - and _ only, so it can never leave --out."""
-    parts = [re.sub(r"[^a-z0-9_]+", "-", seg.lower()).strip("-") for seg in re.split(r"[/?&=]", re.sub(r"\.html?$", "", label))]
+    parts = [re.sub(r"[^a-z0-9_]+", "-", seg.lower()).strip("-") for seg in re.split(r"[/?&=#!]", re.sub(r"\.html?$", "", label))]
     slug = "-".join(x for x in parts if x)[:60].strip("-") or "home"
     taken = set(taken)
     base, n = slug, 2
@@ -2067,6 +2090,9 @@ def cmd_survey(args) -> int:
     else:
         schemes = [None]
     _check_setup(args, schemes)
+    if args.discover and args.storage_state:
+        sys.exit("--discover is off while signed in (--storage-state): a plain link can still change data. "
+                 "Name the routes to survey with --routes")
     if not 1 <= args.max_routes <= 40:
         sys.exit("--max-routes must be from 1 to 40")
     start = _url(args.target)
@@ -2089,10 +2115,10 @@ def cmd_survey(args) -> int:
             except Exception as exc:  # noqa: BLE001
                 sys.exit(f"--discover: could not load {start} ({str(exc).splitlines()[0][:120]})")
             ctx.close()
+            # The cap is for discovery; routes named on the command line are always surveyed.
             for url in discover_routes(start, hrefs, args.max_routes):
-                if url not in routes:
+                if url not in routes and len(routes) < args.max_routes:
                     routes.append(url)
-        routes = routes[:args.max_routes]
         multi = len(schemes) > 1
         for scheme in schemes:
             opts, setup = theme_setup(args, scheme)
@@ -2106,24 +2132,27 @@ def cmd_survey(args) -> int:
                 folder = out / scheme / slug if multi and scheme else out / slug
                 row = {"route": label, "url": url, "scheme": scheme}
                 rows.append(row)
+                made = not folder.exists()  # only a folder this run made is ever removed
                 folder.mkdir(parents=True, exist_ok=True)
                 try:
                     raw = capture_page(browser, url, folder, probe, widths, opts)
                 except Exception as exc:  # noqa: BLE001 - one broken route must not end the survey
                     row["error"] = f"could not load: {str(exc).splitlines()[0][:120]}"
-                    shutil.rmtree(folder, ignore_errors=True)
+                    if made:
+                        shutil.rmtree(folder, ignore_errors=True)
                     continue
                 landed = _bare(raw["landed"])
                 if raw.get("status") and raw["status"] >= 400:
                     row["status"] = raw["status"]
                 same = landed
-                if landed != url:
+                if not _same_url(landed, url):
                     # A redirect target is one page whatever its query (/login?return_to=/a and /login?return_to=/b).
                     same = landed.split("?")[0]
                     row["landed_on"] = route_label(same, start) if same_site(same, start) else same
                 if same in landed_by:  # two routes, one page (both redirected to a sign-in page, say)
                     row["same_as"] = landed_by[same]
-                    shutil.rmtree(folder, ignore_errors=True)
+                    if made:
+                        shutil.rmtree(folder, ignore_errors=True)
                     continue
                 landed_by[same] = label
                 ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
@@ -2398,7 +2427,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sv.add_argument("--out", required=True, help="folder for the survey, e.g. review/survey")
     sv.add_argument("--routes", nargs="+", default=[], metavar="ROUTE", help="more routes: paths such as /pricing, or same-site URLs")
     sv.add_argument("--discover", action="store_true", help="also follow same-site links on the first route (never destructive-looking ones)")
-    sv.add_argument("--max-routes", type=int, default=8, help="most routes to capture, first route included (default 8)")
+    sv.add_argument("--max-routes", type=int, default=8, help="with --discover, stop adding routes at this many in all (default 8); named routes are never cut")
     sv.add_argument("--widths", default="1440")
     sv.add_argument("--schemes", help="comma-separated colour schemes to survey, such as light,dark (default: light, plus the direction's schemes)")
     sv.add_argument("--settle", type=int, default=1000, help="ms to wait after load and scroll")

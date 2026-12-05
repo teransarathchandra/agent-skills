@@ -44,7 +44,7 @@ Atelier is the only one of these that has the direction contract. 0.4 checks tha
 | `--storage-state` (signed-in pages) | **Built**, treated as a secret | Read in place, never copied, never recorded (not even its path) |
 | Sign-in wall detection | **Built** | Most routes landing on one page (query ignored: `/login?return_to=…`) is reported once and measured once |
 | HTTP error routes | **Built** | A 404 at the requested URL is measured as the error page it is, and flagged |
-| Link discovery | **Built, opt-in** | Same site, path only, pages only, never destructive-looking paths, never a form or a click |
+| Link discovery | **Built, opt-in, signed out only** | Same site, path only, pages only, never paths that look like actions, never a form or a click. Refused with `--storage-state`: a block list cannot promise that a GET link in an app is safe, so signed-in routes are named |
 | Crawling beyond the first route's links | Deferred | Unbounded cost; named routes choose better than a crawler |
 | Survey inside every critique pass | Rejected | Minutes per pass, repeating the pass's own capture; the survey runs at the baseline and before the report |
 | Per-route conformance diffs across surveys (`--compare` for survey) | Deferred | Each route's evidence.json already diffs with `capture --compare` |
@@ -59,7 +59,7 @@ Atelier is the only one of these that has the direction contract. 0.4 checks tha
 
 - [x] A survey of a local three-page site finds a type-size budget and a button-style budget broken across routes while every route passes on its own.
 - [x] A defect on every route (the same low-contrast footnote) shows as one row seen on 3 routes.
-- [x] Discovery skips sign-out, `?delete=1`, a PDF, an external link, a path outside the site and fragments; a signed-in test server never sees `/logout`.
+- [x] Discovery skips sign-out, `?delete=1`, a PDF, an external link, a path outside the site and fragments; the test server never sees `/logout`; discovery is refused while signed in.
 - [x] Route folders cannot escape `--out` (`/../../etc/passwd` becomes `etc-passwd`).
 - [x] Without a session, routes that redirect to `/login?return_to=…` are measured once and reported as a wall; with `--storage-state` every route is measured, and the session token appears in no written file.
 - [x] A dark theme switched by media query, class or localStorage renders and is checked against the contract's dark colours; without the hook, one "did not render" finding and no palette findings.

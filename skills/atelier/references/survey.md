@@ -30,12 +30,13 @@ python <skill>/scripts/atelier.py survey http://localhost:3000/ --out review/sur
 ```
 
 - The target is the first route. `--routes` adds paths (`/pricing`; for a local HTML site, paths inside its folder such as `docs/guide.html`) or full URLs on the same site. Another site stops the run.
-- `--discover` also follows the first route's same-site links in page order, up to `--max-routes` routes in all (default 8, at most 40).
+- `--discover` also follows the first route's same-site links in page order, until there are `--max-routes` routes in all (default 8, at most 40). Routes you name are never cut.
+- Hash-routed apps: name routes as `/#/settings` (or `/#!/settings`); discovery follows those links too. A plain anchor (`#main`) is never a route.
 - Each route is captured once per scheme at 1440 (change with `--widths`), with no keyboard probe, states, pseudo-locale or reduced-motion pass: `capture` does those for the page being worked on.
 - `--direction` checks each route against the contract and the product budgets across routes.
 - `--schemes` lists the colour schemes to survey. The default is light, plus each scheme the direction declares.
 
-Output in `--out`: `survey.md`, `survey.json`, and a folder per route (and per scheme when there are several) holding that route's `evidence.md` and screenshot. Route folders are made from the path with only letters, digits, `-` and `_`, so a route can never write outside `--out`.
+Output in `--out`: `survey.md`, `survey.json`, and a folder per route (and per scheme when there are several) holding that route's `evidence.md` and screenshot. Route folders are made from the path with only letters, digits, `-` and `_`, so a route can never write outside `--out`. A folder is removed only when this run made it (a route that did not load, or landed on a page already measured); use a fresh `--out` for each survey.
 
 ## Reading survey.md
 
@@ -54,9 +55,10 @@ Pick routes that differ in kind, not instances of one template: the landing page
 Discovery is opt-in and conservative:
 
 - same site only: the same scheme and host, or for a local site, files inside the first page's folder;
-- the path only: queries and fragments are dropped, so `?action=delete` is never followed;
+- the path only: queries and anchors are dropped, so `?action=delete` is never followed;
 - pages only: no `.pdf`, images or other files;
-- never a path that looks destructive (`logout`, `sign-out`, `delete`, `remove`, `unsubscribe`, `deactivate`, `revoke`, `reset`);
+- never a path that looks like an action (`logout`, `delete`, `cancel`, `disable`, `unsubscribe`, `revoke`, `reset`, `approve`, `checkout`, `pay`, `publish`, `impersonate`, and similar);
+- never while signed in: with `--storage-state`, `--discover` stops the run, because a plain link in an app can still change data. Name signed-in routes with `--routes`;
 - no form is submitted and nothing is clicked.
 
 Discovery reads the first route's links, usually its navigation. Name deeper routes with `--routes`.
@@ -93,7 +95,7 @@ The file holds live session cookies:
 - Never sign in as a real customer.
 - The tools read it in place, never copy it, and record only "signed in with --storage-state": not its path or contents.
 
-Use a test account on a local or staging server. Discovery's destructive-path rule matters most here: a followed sign-out link would end the session halfway through.
+Use a test account on a local or staging server. Discovery is refused while signed in: name each route, and choose pages that only show data.
 
 ## Limits
 

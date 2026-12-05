@@ -13,10 +13,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
     - routes that redirect to one page, such as a sign-in, measured once and reported;
     - routes that answer an HTTP error.
 
-    Discovery follows only same-site page links, by path only, and never destructive-looking ones (`logout`, `delete`, `unsubscribe`, …). Route folders cannot leave `--out`. Survey docs: `references/survey.md`.
+    Discovery follows only same-site page links, by path only, and never ones that look like actions (`logout`, `delete`, `cancel`, `disable`, `checkout`, …). It is refused while signed in, where signed-in routes are named instead. Route folders cannot leave `--out`, and only folders the run made are ever removed. Survey docs: `references/survey.md`.
   - Colour schemes in the contract: `schemes` declares a dark theme's colours (role colours and `colours` only; faces, budgets and stances are shared). `capture --scheme dark` and each scheme in a survey are checked against those colours. When the dark theme did not render, the run reports it in one finding instead of listing every light colour as off-palette.
   - Dark themes switched by a class or a stored setting: `--dark-class`, `--dark-storage` and `--dark-script` run before the page's scripts, under the dark scheme only.
-  - Signed-in pages: `--storage-state` (capture and survey) uses a saved Playwright session. It is read in place, never copied, and recorded only as "signed in with --storage-state". A redirected capture says where it landed.
+  - Signed-in pages: `--storage-state` (capture and survey) uses a saved Playwright session. It is read in place, never copied, and recorded only as "signed in with --storage-state". A redirected capture says where it landed (scheme, host and path only).
   - `controls_max` is also checked per page, with each button style described (fill, text, corners, border, size, weight, height).
 
 ### Fixed

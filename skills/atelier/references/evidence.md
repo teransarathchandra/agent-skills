@@ -38,7 +38,7 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 - `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
 - `--vision` adds first-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia (`1440-vision-deuteranopia.png`, …) for data products and anything with status or chart colours.
 - `--scheme light|dark` emulates `prefers-color-scheme`, and the direction's overrides for that scheme apply ([contract.md](contract.md#colour-schemes)). When the app switches theme with a class or a stored setting, add `--dark-class`, `--dark-storage` or `--dark-script` ([survey.md](survey.md#themes)).
-- `--storage-state` captures a page behind a sign-in ([survey.md](survey.md#signed-in-pages)). A capture that was redirected says where it landed.
+- `--storage-state` captures a page behind a sign-in ([survey.md](survey.md#signed-in-pages)). A capture that was redirected says where it landed (scheme, host and path; never the query, which can carry a token).
 - For several routes of one product, use `survey` ([survey.md](survey.md)).
 - A dev server must already be running; the tool does not start one.
 
