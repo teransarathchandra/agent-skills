@@ -46,7 +46,7 @@ Output in `--out`: `survey.md`, `survey.json`, and a folder per route (and per s
 - **Seen on more than one route**: findings grouped by their key. A contrast pair or a budget groups across pages; a finding tied to an element groups only where the element's path matches, so one component on many routes can still show as separate rows. It says "seen on N routes", never "shared component": check the code before fixing it in one place.
 - **Inventory**: type sizes, faces, corner radii and button styles with the routes each is used on. "only /pricing" marks a one-off. A one-off is not a finding: a home hero is always a one-off. It is where to look when a budget is over.
 
-Budgets and the inventory use the first scheme surveyed; a scheme only changes colour (contract.md), so each other scheme adds its routes' colour checks and its own "seen on more than one route".
+Budgets and the inventory use the first scheme surveyed that rendered (a dark theme that never rendered hands them to the next); a scheme only changes colour (contract.md), so each other scheme adds its routes' colour checks and its own "seen on more than one route".
 
 ## Choosing routes
 

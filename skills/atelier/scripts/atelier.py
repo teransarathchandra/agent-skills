@@ -1926,12 +1926,10 @@ def survey_summary(pages: Sequence[Dict], direction: Optional[Dict] = None) -> D
     not findings, because a home hero is always a one-off."""
     findings: List[Dict] = []
     schemes: Dict[str, Dict] = {}
-    for i, scheme in enumerate(dict.fromkeys(pg.get("scheme") or "" for pg in pages)):
+    budgeted = False
+    for scheme in dict.fromkeys(pg.get("scheme") or "" for pg in pages):
         group = [pg for pg in pages if (pg.get("scheme") or "") == scheme]
         n = len(group)
-        # A scheme only changes colour (the contract allows nothing else), so sizes, shapes and button styles are
-        # budgeted and inventoried once, on the first scheme surveyed.
-        first = i == 0
         unthemed = [pg["route"] for pg in group if any(f["key"].startswith("direction|scheme|") for f in pg["ev"].get("findings", []))]
         if unthemed:
             whole = len(unthemed) == n
@@ -1939,7 +1937,7 @@ def survey_summary(pages: Sequence[Dict], direction: Optional[Dict] = None) -> D
                                      (f"the {scheme} theme did not render on any of the {n} routes" if whole
                                       else f"the {scheme} theme did not render on {len(unthemed)} of {n} routes: {', '.join(unthemed)}")
                                      + "; see a route's evidence.md for the ground it showed", scheme, key=f"survey|scheme|{scheme}"))
-            if whole:
+            if whole:  # not this theme at all: nothing here is about it, and the budgets wait for a scheme that rendered
                 schemes[scheme] = {"routes": n, "not_rendered": True, "budgets": [], "inventory": False, "sizes": [], "faces": [],
                                    "radii": [], "controls": [], "shared": []}
                 continue
@@ -1967,6 +1965,9 @@ def survey_summary(pages: Sequence[Dict], direction: Optional[Dict] = None) -> D
                 s = shared.setdefault(f["key"], {"check": f["check"], "confidence": f["confidence"], "what": f["what"],
                                                  "where": f.get("where", ""), "routes": set()})
                 s["routes"].add(route)
+        # A scheme only changes colour (the contract allows nothing else), so sizes, shapes and button styles are
+        # budgeted and inventoried once, on the first scheme that rendered.
+        first, budgeted = not budgeted, True
         label = f" ({scheme})" if scheme else ""
         rows: List[Dict] = []
         d = for_scheme(direction, scheme or None) if direction and first else None

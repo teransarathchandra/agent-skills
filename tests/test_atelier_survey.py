@@ -264,6 +264,10 @@ class SurveySummary(unittest.TestCase):
         self.assertEqual(keys, ["survey|type-sizes|light", "survey|scheme|dark"])
         self.assertIn("did not render on any of the 2 routes", sv["findings"][1]["what"])
         self.assertTrue(sv["schemes"]["dark"]["not_rendered"])
+        dark_first = at.survey_summary([pages[2], pages[3], pages[0], pages[1]], direction())
+        self.assertEqual([f["key"] for f in dark_first["findings"]], ["survey|scheme|dark", "survey|type-sizes|light"],
+                         "an unrendered first scheme hands the budgets to the next")
+        self.assertTrue(dark_first["schemes"]["light"]["inventory"])
         partial = at.survey_summary([page("/", scheme="dark", findings=[miss]), page("/a", scheme="dark")], direction())
         self.assertIn("on 1 of 2 routes: /", partial["findings"][0]["what"])
 
