@@ -32,7 +32,7 @@ with sync_playwright() as p:
 
 ## The independent reviewer
 
-Spawn a fresh, read-only subagent with no access to the build conversation. Give it:
+Spawn a fresh, read-only subagent with no access to the build conversation. Use the `atelier-reviewer` agent type when it is available (`teran-skills:atelier-reviewer` when installed as a plugin). Its tools are limited to Read, Glob and Grep, so "edit nothing" is enforced, not just requested. Without it (for example a hand-copied skill), use a general-purpose subagent and give it the instructions below. Do not use a search agent that returns short summaries, such as `Explore`: the rubric answers would be cut. Give it:
 
 - the capture file paths;
 - the Direction Brief (concept, references, personality and avoid list, signature, rationale);

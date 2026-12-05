@@ -67,15 +67,15 @@ Build in the existing framework and conventions. Preserve business logic, routes
 
 ### 6. Render
 
-Run the result and capture it. Use the first tool that works: the gstack `/browse` skill, then `playwright-cli`, then Python Playwright. Capture 1440, 1024 and 390 wide (adjust when the product targets other sizes), full page, after motion settles. Open every capture and confirm it shows what its name says. Compute the contrast ratios of the key text and control pairs from the computed colours in the browser and pass the numbers to the reviewer; a reviewer cannot measure contrast from a screenshot. Also exercise key states: hover, focus, open menus, empty, error, loading. If no browser works, say so plainly and mark visual review as not done.
+Run the result and capture it. Use the first tool that works: the gstack `/browse` skill, then `playwright-cli`, then Python Playwright. Capture 1440, 1024 and 390 wide (adjust when the product targets other sizes), full page, after motion settles. Open every capture and confirm it shows what its name says. Compute the contrast ratios of the key text and control pairs from the computed colours in the browser and pass the numbers to the reviewer; a reviewer cannot measure contrast from a screenshot. Thresholds: at least 4.5:1 for body and essential UI text, placeholders included; at least 3:1 for large text, icons, input borders, chart marks and focus indicators (details in color.md). Also exercise key states: hover, focus, open menus, empty, error, loading. If no browser works, say so plainly and mark visual review as not done.
 
 ### 7. Critique and improve
 
-Load [references/critique.md](references/critique.md). Hand the captures and the Direction Brief to a fresh, read-only reviewer subagent that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, then a final verification review of the end state, as critique.md defines. Never make changes just to fill a pass. Keep the change log.
+Load [references/critique.md](references/critique.md). Hand the captures and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, then a final verification review of the end state, as critique.md defines. Never make changes just to fill a pass. Keep the change log.
 
 ### 8. Record and report
 
-Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md so the next page inherits this language. Then report:
+Load [references/design-md.md](references/design-md.md) and write or update the project's DESIGN.md (or the `DESIGN.atelier.md` side file when DESIGN.md forbids edits) so the next page inherits this language. Then report:
 
 - the direction and why;
 - what was built or changed;
@@ -86,7 +86,7 @@ Load [references/design-md.md](references/design-md.md) and write or update the 
 ## Existing project memory
 
 - `PRODUCT.md` (from Impeccable or a team) is product truth. Read it; do not overwrite it.
-- `DESIGN.md` may belong to another tool or a team. Read it first. When its decisions bind, how to handle conflicts, and how to edit it are all defined in [references/design-md.md](references/design-md.md).
+- `DESIGN.md` may belong to another tool or a team. Read it first. When its decisions bind, how to handle conflicts, how to edit it, and the `DESIGN.atelier.md` side file for a DESIGN.md that forbids edits are all defined in [references/design-md.md](references/design-md.md).
 
 ## Unattended runs
 

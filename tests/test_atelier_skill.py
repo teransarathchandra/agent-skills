@@ -66,6 +66,19 @@ class AtelierRegressions(unittest.TestCase):
                         "Default-theme tells", "Default kit for new apps and dashboards"]:
             self.assertIn(section, stack)
 
+    def test_minor_gaps(self):
+        design_md, skill = read("references/design-md.md"), read("SKILL.md")
+        self.assertIn("## When DESIGN.md forbids edits", design_md)
+        self.assertIn("DESIGN.atelier.md", design_md)
+        step3 = design_md.split("\n3. ")[1].split("\n4. ")[0]
+        self.assertIn("forbids edits", step3)  # the exception is reached before any edit
+        self.assertIn("4.5:1", skill)
+        self.assertIn("3:1", skill)
+        self.assertIn("atelier-reviewer", read("references/critique.md"))
+        agent = (SKILL.parent.parent / "agents" / "atelier-reviewer.md").read_text(encoding="utf-8")
+        tools = re.search(r"^tools:\s*(.+)$", agent, re.M).group(1)
+        self.assertEqual({t.strip() for t in tools.split(",")}, {"Read", "Glob", "Grep"})
+
 
 if __name__ == "__main__":
     unittest.main()

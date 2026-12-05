@@ -6,6 +6,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 - `atelier` 0.1.0: an art-direction-first design workflow for websites, dashboards and app UI, run only by `/teran-skills:atelier`. It inspects the product, writes a Direction Brief checked against at least two captured live reference sites, builds in the project's stack (with a default kit of headless primitives, date picker, TanStack Table, Sonner and cmdk for new apps, restyled to the brief), captures the result at three widths, and runs a fresh read-only reviewer for two fix passes plus a verification review. It reads familiar "AI" patterns in context instead of banning them. Validation runs and screenshots: `docs/atelier/VALIDATION.md`; structure checks: `tests/test_atelier_skill.py`.
+  - A read-only `atelier-reviewer` agent (Read, Glob and Grep only) for the critique passes, so "edit nothing" is enforced by its tools. Hand-copied installs fall back to a general-purpose subagent.
+  - A DESIGN.md that forbids edits stays byte-identical; the Atelier section goes to a `DESIGN.atelier.md` side file, and the report says so.
+  - SKILL.md states the contrast thresholds inline: 4.5:1 for body and essential UI text, 3:1 for large text and meaningful non-text UI.
 
 ### Fixed
 - `job-application-assistant` 0.5.1: the answer rules only ever get more cautious. A wrong "Yes" on a credential is a false claim on a real application, so every change here turns a possible wrong answer into a question for the candidate, never the reverse.
