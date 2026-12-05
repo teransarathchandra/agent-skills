@@ -1,0 +1,96 @@
+# Visual review and critique
+
+The builder is the worst judge of the build: it remembers what it intended and sees that instead of what rendered. So the review works from captures, and the judging is done by a fresh reviewer that never saw the build conversation.
+
+## Capture protocol
+
+1. Plain static HTML can be captured from a `file://` URL. Start a dev server only when the project needs one and you are allowed to; run it in the background and stop it before reporting.
+2. Use the tool order and viewports from SKILL.md step 6 (heights: 1440×900, 1024×768, 390×844). Full-page captures, from the top of the document.
+3. Capture with motion on, after entrance motion finishes and fonts and images load, so content that stays hidden by a broken reveal is caught. Reduced motion is one extra capture (interaction.md).
+   Full-page captures draw fixed and sticky elements (headers, mobile action bars) at one scroll position, often mid-page. Also take a viewport-only capture at 390 and treat a sticky element sitting mid-page in a full-page image as a capture artefact, not a layout bug, unless the viewport capture shows it too.
+4. Also capture key states: navigation menu open at 390, a hover or focus state of the primary control, and at least one empty, error or loading state for data surfaces.
+5. Save captures with names that say what they are, for example `review/pass1-1440.png`, `review/pass1-390-menu.png`.
+6. **Open every capture** and check it shows what its name claims: no blank regions, no half-loaded page, right section. Recapture bad ones before review.
+
+If no browser tool works, say so in the report: "Visual review not done: screenshots not captured (reason)." Then review the code against the checks below and label that review as code-only. Never describe what a screen looks like from code alone as if it had been seen.
+
+Python Playwright fallback, when nothing else is available:
+
+```python
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    for w, h in [(1440, 900), (1024, 768), (390, 844)]:
+        pg = b.new_page(viewport={"width": w, "height": h})  # motion on; reduced motion is a separate capture
+        pg.goto(URL, wait_until="networkidle")
+        pg.wait_for_timeout(1500)  # let entrance motion settle
+        pg.screenshot(path=f"review/pass{N}-{w}.png", full_page=True)
+        if w == 390:
+            pg.screenshot(path=f"review/pass{N}-390-viewport.png")
+    b.close()
+```
+
+## The independent reviewer
+
+Spawn a fresh, read-only subagent with no access to the build conversation. Give it:
+
+- the capture file paths;
+- the Direction Brief (concept, references, personality and avoid list, signature, rationale);
+- the paths of this file and [patterns.md](patterns.md);
+- the product summary, and the surface type;
+- the reference captures from direction.md, if any.
+
+With reference captures, the reviewer's first question is comparative: "Put the build next to each reference. What specifically makes the build look less finished, less specific or more generic?" Rank those gaps above rubric findings. A build that only passes the rubric but loses clearly to its references has not passed.
+
+Instruct it: review only from these inputs; edit nothing; open every image; return the findings ordered by impact, each with the evidence (which capture, where), why it matters for this product, and a concrete fix. It must also answer the rubric below in a line or two per heading, and name the strongest thing in the design so fixes do not erode it.
+
+When no subagent tool exists, do the review yourself as a separate step: re-read only the brief and the captures, not your build notes, and start the report with "Same-context review (no subagent available)".
+
+## Rubric
+
+**Identity.** Is there a recognisable visual identity? Does it feel specific to this product? Could the same direction be applied unchanged to hundreds of unrelated sites?
+
+**Art direction.** Is the concept visible consistently? Are the references translated into principles rather than copied? Do the choices support the personality, and avoid what the avoid list names?
+
+**Typography.** Are the faces appropriate? Is the hierarchy clear at a glance? Readable and distinctive? Any unnecessary sizes, weights or styles?
+
+**Colour.** Is the palette coherent? Is colour distributed the way the brief's colour strategy says (scarce or rich)? Does colour support hierarchy? Does contrast meet color.md's thresholds?
+
+**Composition.** Is the hierarchy clear and the reading order right? Is the layout intentional and balanced? Repetitive template patterns? Is the content in its most useful form?
+
+**Components.** One visual language across all components? Unnecessary decoration? Are interaction states designed?
+
+**Product quality.** Is it intuitive? Is the content easy to understand? Does the interface support the user's real tasks?
+
+**Technical quality.** Responsive at every captured width? Accessible (focus, contrast, labels, reduced motion)? Consistent with the project's architecture? Does it work?
+
+**Patterns.** Which patterns from patterns.md appear, and which of those does the brief not justify?
+
+**Honesty.** Any invented testimonials, metrics, logos or capabilities? Any image or claim that is not real and not labelled as sample?
+
+## The improvement loop
+
+A **pass** is: capture → independent review → fix → recapture. Whenever capture works, run at least two passes (pass 2 reviews pass 1's result), then a **final verification review** of the last recapture by a fresh reviewer, which only reports and changes nothing. A tiny scope (one component) may stop after one pass plus the verification review; say so.
+
+For each pass:
+
+1. Capture (protocol above).
+2. Get the review.
+3. Rank the findings by impact on the user and on the identity. Material issues first: broken layout, unreadable text, wrong hierarchy, a missing state, an identity failure. Cosmetic notes last.
+4. Fix the material findings in one batch. Do not change things the review did not raise just to look busy, and do not weaken the strongest element it named.
+5. Recapture the same viewports and states.
+6. Compare before and after for each fix: improved, unchanged, or regressed. A regression is fixed before anything else.
+
+After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. The verification review's open findings go in the report as remaining issues.
+
+## Change log
+
+Keep a short table in the report (or `review/CHANGELOG.md` for larger work):
+
+| Pass | Finding | Evidence | Change made | Result |
+|---|---|---|---|---|
+| 1 | Nav overlaps logo at 1024 | pass1-1024.png, header | Collapse nav to menu below 1100px | Fixed (pass2-1024.png) |
+
+## Report wording
+
+State exactly what was verified and how: which viewports were captured, which states, who reviewed (fresh subagent or same context), and what was not checked. "Looks good" is not a finding; name what was seen.
