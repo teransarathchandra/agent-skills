@@ -184,6 +184,24 @@ The direction board, with a deliberately failing third palette:
 - Single-page apps that change routes without a page load. Each route is loaded directly by URL, which works for server-rendered and most client-routed apps, but not for state that lives only in memory.
 - Whether survey findings change what the reviewer reports; that needs paired runs.
 
+## 0.5.0: measured states and the run dossier
+
+| Check | Result |
+|---|---|
+| `states.html` (closed page conforms; the menu closes on scroll) with menu, hover, navigating and focus states against `states-direction.json` | Closed page: 0 findings. Menu: exactly the planted six as `state\|menu\|…`: 2.49:1 hint text, its off-token grey, a 12px radius, a box shadow under `shadows: none`, a 14px size taking page plus state to 3 (max 2), a ghost button taking them to 2 styles (max 1). Hover and focus: nothing new. The link: "navigated to /theme-media.html", not measured |
+| Measuring does not close a state | The menu's own text is in its findings although the menu closes on scroll |
+| `:focus-visible` after `locator.focus()` with the pointer moved away | Matches, with the 3px ring |
+| Pass 2 with the hint colour fixed, `--compare` pass 1 | The contrast and off-token state findings resolved; radius, shadow and budgets persist |
+| A first state run on the fixture | A page link under the open menu was reported as a crowded target, and a navigated path showed the disk path. Both fixed before commit: only targets the state adds count, and the path is relative to the site |
+| Real site: GOV.UK at 390 with the header menu open | Menu measured open (+30 visible text elements against the page, confirmed in the capture), nothing new measured. A click on the footer, which changes nothing, now says so instead of passing as clean |
+| Dossier of a sample run (brief with a `<script>`, two directions, a reference, two passes, a survey, a session file in `review/`) | One 7.7 KB HTML file. The brief's script is escaped, the session token is absent, all 3 images load under the page's CSP, and Chromium made no request outside the folder |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.5.0)
+
+- States on a signed-in app, and states that need several steps (open a dialog, then a nested menu). One action per state is supported.
+- Whether the dossier changes how a person reviews a run; it has not been shown to a user.
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.

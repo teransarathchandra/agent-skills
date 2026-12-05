@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Harbour: states</title>
+<style>
+  :root { --ground: #f4f1ea; --ink: #1d1f1c; --accent: #b4441c; --on-accent: #ffffff; }
+  html, body { margin: 0; background: var(--ground); color: var(--ink); font: 16px Verdana, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 24px; position: relative; }
+  h1 { font: 400 32px Georgia, serif; margin: 0 0 24px; }
+  p { margin: 0 0 16px; line-height: 1.5; }
+  a { color: var(--ink); }
+  .btn { display: inline-block; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 4px;
+    font: 700 16px Verdana, sans-serif; height: 40px; padding: 0 16px; }
+  #q { font: 16px Verdana, sans-serif; color: var(--ink); background: var(--ground); border: 1px solid var(--ink); border-radius: 0;
+    height: 40px; padding: 0 8px; outline: none; }
+  #q:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  /* The open menu brings what the closed page does not have. */
+  #menu { position: absolute; top: 120px; left: 24px; width: 320px; padding: 16px; background: var(--ground);
+    border-radius: 12px; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4); }
+  #menu[hidden] { display: none; }
+  #menu .hint { color: #9a9a9a; }
+  #menu .ghost { background: transparent; color: var(--ink); border: 1px solid var(--ink); border-radius: 4px;
+    font: 400 14px Verdana, sans-serif; height: 36px; padding: 0 12px; }
+</style></head>
+<body>
+<main>
+  <h1>Harbour moorings</h1>
+  <p>Book a mooring by the night or the season.</p>
+  <button class="btn" id="menu-toggle" type="button" aria-expanded="false" aria-controls="menu">Options</button>
+  <label for="q">Berth</label> <input id="q" type="text">
+  <p><a id="away" href="theme-media.html">Tide times</a></p>
+  <div id="menu" hidden>
+    <p class="hint">Rates include harbour dues and water.</p>
+    <button class="ghost" type="button">Download the tariff</button>
+  </div>
+</main>
+<script>
+  var toggle = document.getElementById("menu-toggle"), menu = document.getElementById("menu");
+  toggle.addEventListener("click", function () { menu.hidden = !menu.hidden; toggle.setAttribute("aria-expanded", String(!menu.hidden)); });
+  // Like many real menus, it closes when the page scrolls; a measurement that scrolled would measure it closed.
+  window.addEventListener("scroll", function () { menu.hidden = true; });
+</script>
+</body>
+</html>
