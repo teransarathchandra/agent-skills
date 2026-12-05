@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Harbour ledger, drifted</title>
+<style>
+  /* Drifts from the picked direction in directions.json in planted ways; each is asserted in test_atelier_tools.py. */
+  :root { --ink: #1d1f1c; --accent: #b4441c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 40px; background: #ffffff; color: var(--ink); font: 16px/1.5 Arial, sans-serif; }
+  h1 { font: 700 48px/1.1 "Fraunces", Georgia, serif; margin: 0 0 22px; }
+  h2 { font-size: 30px; margin: 0 0 13px; }
+  p { margin: 0 0 13px; }
+  .lede { font-size: 18px; }
+  .small { font-size: 13px; }
+  .tiny { font-size: 12px; }
+  .note { font-size: 15px; }
+  .banner { background: var(--accent); color: #ffffff; height: 220px; padding: 24px; margin: 0 0 13px; }
+  .wash { background: linear-gradient(180deg, #1d1f1c, #f4f1ea); height: 260px; margin: 0 0 13px; }
+  .cards { display: flex; gap: 20px; margin: 0 0 13px; }
+  .card { flex: 1; background: #ffffff; border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); padding: 20px; }
+  .violet { color: #6d28d9; }
+  .ok { color: #339933; }
+  .bad { color: #cc3333; }
+  .pulse { animation: pulse 1s infinite alternate; }
+  @keyframes pulse { from { opacity: 1; } to { opacity: 0.8; } }
+</style>
+</head>
+<body>
+  <h1>Berths and tides</h1>
+  <div class="banner"><p class="lede">Record every arrival in one place, with the tide it came in on.</p></div>
+  <div class="wash"></div>
+  <p class="violet">Read the harbour rules before assigning a berth to a vessel over thirty metres long.</p>
+  <p class="ok">Berth four is clear for arrivals tonight.</p>
+  <p class="bad">Berth seven is closed for dredging work.</p>
+  <div class="cards">
+    <div class="card"><h2>Arrivals</h2><p class="small">Three vessels due.</p></div>
+    <div class="card"><h2>Berths</h2><p class="small">Two berths free.</p></div>
+    <div class="card"><h2>Tides</h2><p class="small">High water 18:40.</p></div>
+  </div>
+  <p class="note pulse">Updated a moment ago.</p>
+  <p class="tiny">Harbour office, east quay.</p>
+</body>
+</html>

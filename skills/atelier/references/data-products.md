@@ -56,7 +56,7 @@ Tables are usually the most important component in a data product.
 
 ## Status and colour
 
-- A small status vocabulary used everywhere (for example On time, At risk, Late, Unknown), each with a colour, an icon or shape, and a word. Colour alone never carries status.
+- A small status vocabulary used everywhere (for example On time, At risk, Late, Unknown), each with a colour, an icon or shape, and a word. Colour alone never carries status. Check the status and series colours with `atelier.py vision` before building, and capture with `--vision` ([evidence.md](evidence.md#colour-vision)).
 - Keep most of the screen neutral, so status colour stands out when it appears. If everything is coloured, nothing is.
 - Chart series colours come from the data palette (color.md), assigned consistently: the same entity has the same colour in every chart.
 

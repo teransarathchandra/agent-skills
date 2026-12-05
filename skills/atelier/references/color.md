@@ -33,7 +33,7 @@ This is the one place these thresholds are defined; other references point here.
 - Large text (about 24px regular or 19px bold and up) and meaningful non-text graphics (icons, input borders, chart marks, focus indicators): at least **3:1**.
 - Placeholder and disabled text that a user needs to read still needs 4.5:1; truly inert disabled controls are exempt but should still be perceivable.
 - Never use colour as the only signal: pair state colours with icons, text or shape.
-- While choosing tokens, check each planned pair with `atelier.py contrast FG BG …` (evidence.md) rather than estimating. After building, check the actual rendered pairs, including text over images and tinted surfaces, from evidence.md's computed colours, not from memory.
+- While choosing tokens, check each planned pair with `atelier.py contrast FG BG …` (evidence.md) rather than estimating; a failing pair comes with the nearest colour that passes. Check status, chart and category colours with `atelier.py vision`. After building, check the actual rendered pairs, including text over images and tinted surfaces, from evidence.md's computed colours, not from memory.
 
 ## Dark and light
 

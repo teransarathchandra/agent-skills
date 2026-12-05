@@ -82,7 +82,7 @@ class AtelierRegressions(unittest.TestCase):
     def test_measured_evidence_round(self):
         skill, critique = read("SKILL.md"), read("references/critique.md")
         for phrase in ["scripts/atelier.py capture", "--pseudo-locale", "--compare", "review/STATE.md",
-                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.2.0"', "compatibility:"]:
+                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.3.0"', "compatibility:"]:
             self.assertIn(phrase, skill)
         self.assertIn("evidence.md", critique)
         self.assertNotIn("sync_playwright", critique)  # one capture implementation, in scripts/
@@ -92,6 +92,20 @@ class AtelierRegressions(unittest.TestCase):
             self.assertIn(phrase, evidence)
         agent = (SKILL.parent.parent / "agents" / "atelier-reviewer.md").read_text(encoding="utf-8")
         self.assertIn("evidence.md", agent)
+
+    def test_direction_contract_round(self):
+        skill, contract = read("SKILL.md"), read("references/contract.md")
+        for phrase in ["review/directions.json", '"picked": true', "--direction", "--references", "the contract cannot"]:
+            self.assertIn(phrase, skill)
+        self.assertIn("never loosen the contract", skill.lower())
+        for pid in ("gradient", "violet-accent", "warm-paper", "tracked-labels", "default-fonts", "centred-hero",
+                    "equal-cards", "nested-cards", "glass", "glow", "animation"):
+            self.assertIn(f"`{pid}`", contract)  # every pattern id the tool accepts is documented
+        for field in ("accent_budget", "type_sizes_max", "spacing_base", "radii", "shadows", "motion", "avoid", "embrace", "extra_faces"):
+            self.assertIn(f"`{field}`", contract)
+        self.assertIn("Measuring the references", read("references/evidence.md"))
+        agent = (SKILL.parent.parent / "agents" / "atelier-reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("Direction conformance", agent)
 
     def test_documented_checks_match_the_tool(self):
         code = read("scripts/atelier.py")

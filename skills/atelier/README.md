@@ -22,11 +22,11 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 ## What happens
 
 1. **Inspect** the product, code, assets, PRODUCT.md and DESIGN.md.
-2. **Direction**: a brief with concept, references (as principles), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks) and wait for your pick. Unattended runs pick and explain.
+2. **Direction**: a brief with concept, references (as principles, each reference site captured and measured), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks) and wait for your pick. Unattended runs pick and explain. The picked direction's stances become a **direction contract** in `review/directions.json`: faces, palette, accent budget, type sizes, spacing base, corner radii, shadow and motion stance, and the patterns it avoids or embraces.
 3. **System**: tokens and type, colour, grid, components and motion in the project's own mechanism.
 4. **Compose** the page structure from content and task.
 5. **Implement** in the existing framework, with no invented proof.
-6. **Render and measure** at 1440, 1024 and 390 with `scripts/atelier.py capture`, which writes `evidence.md` (see below).
+6. **Render and measure** at 1440, 1024 and 390 with `scripts/atelier.py capture`, which writes `evidence.md` (see below), including where the build left its own direction and how its anatomy compares with the references'.
 7. **Critique**: a fresh read-only reviewer subagent, given the captures, `evidence.md` and a sheet of the build beside its references, at least two fix passes (each compared with the last), then a verification review. The plugin ships an `atelier-reviewer` agent limited to Read, Glob and Grep; a hand-copied skill falls back to a general-purpose subagent told to edit nothing.
 8. **Record** a `## Atelier direction` section in DESIGN.md (or in a `DESIGN.atelier.md` side file when DESIGN.md forbids edits) and report what was verified.
 
@@ -39,7 +39,11 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `capture <url> --out review/pass1` | Captures at each width, named states, reduced motion; `evidence.md` with computed contrast, focus, overflow, clipped text, target size, names, images, headings, token adherence, runtime errors, each marked measured or uncertain, plus pattern questions for the brief |
 | `capture … --pseudo-locale` | The page again with every string accented and about 40% longer: what breaks when it is translated |
 | `capture … --compare review/pass0/evidence.json` | Resolved, new and persisting findings since the last pass |
-| `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built |
+| `capture … --direction review/directions.json` | The page checked against the picked direction contract: a conformance table (declared, rendered, result) and a finding for each aspect the build left |
+| `capture … --references review/references/*/evidence.json` | The build's anatomy (type sizes, colours, accent share, density, button styles, radii, gaps, line length) beside each reference site's, measured with the same tool |
+| `capture … --vision` | First-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia |
+| `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |
+| `vision ok=#30a46c danger=#e5484d …` | Planned status or chart colours that merge under simulated colour-vision deficiency |
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
 | `sheet a.png b.png` | Captures side by side: build against references, or pass against pass |
 | `ledger check` / `ledger add` | Opt-in, local record of palettes and faces across your projects, to catch a house style |
@@ -58,6 +62,7 @@ The ledger is off until you start it (`ledger add --init`, or say yes when Ateli
 | `references/data-products.md` | Dashboards, tables, charts, tools |
 | `references/stack.md` | Platform features, frameworks, headless/component libraries, install policy, default-theme tells |
 | `references/patterns.md` | Before building and during critique: familiar patterns, in context |
+| `references/contract.md` | Writing the direction contract and reading its checks |
 | `references/critique.md` | Capture protocol, reviewer brief, rubric, pass loop |
 | `references/evidence.md` | The tools: capture and measurement, what each check means and its limits, board, sheets, ledger, resuming |
 | `scripts/atelier.py`, `scripts/measure.js` | Capture, measurement, board, sheets, ledger |
