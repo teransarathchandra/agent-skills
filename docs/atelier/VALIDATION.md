@@ -1,6 +1,6 @@
 # Atelier validation
 
-How the `atelier` skill was tested between 2026-11-25 and 2026-11-26, and what changed because of it. Design: [spec](../superpowers/specs/2026-11-25-atelier-design.md). Build steps: [plan](../superpowers/plans/2026-11-25-atelier.md). Every product below is fictional.
+How the `atelier` skill was tested between 2026-11-25 and 2026-12-05, and what changed because of it. Design: [spec](../superpowers/specs/2026-11-25-atelier-design.md). Build steps: [plan](../superpowers/plans/2026-11-25-atelier.md). Every product below is fictional.
 
 ## Method
 
@@ -80,12 +80,67 @@ The Atelier run had skipped the reference captures, so they became **mandatory**
 |---|---|---|
 | ![B2](screens/b2-react-no-libraries-1440.jpg) | ![B3](screens/b3-react-kit-1440.jpg) | ![B3 picker](screens/b3-react-date-picker-1440.jpg) |
 
+## Round 4: measured evidence (0.2.0, 2026-12-05)
+
+This round added `scripts/atelier.py` and `scripts/measure.js` ([spec](../superpowers/specs/2026-12-05-atelier-measured-evidence.md)).
+
+| Test | Result |
+|---|---|
+| Fixture with planted defects (`tests/fixtures/atelier/defects.html`) | Every defect found. The defects were an oklch low-contrast pair, text faded by group opacity, a placeholder, overflow at 390 only, a crowded 16px target, a missing alt, a nameless button, no `lang`, a skipped heading level, an off-token colour, a missing focus indicator and clipped text. Text on a gradient is reported as not measured. |
+| Clean control fixture (`clean.html`) | 0 findings and 0 pattern questions. It contains these traps: sr-only text, a hidden menu, an inline link, a disabled button, aria-hidden text, a skip link, a `text-indent` icon button, a transparent forced-colours outline, a `display:none` wrapper, an SVG-named link and a valueless submit. |
+| A real, well-built public site (GOV.UK) | The first run crashed on its Content Security Policy and reported 12 false positives. After the fixes: 1 finding, a background colour that is not a `:root` token, which is true. |
+| Fresh-context QA review of the code | 9 bugs, all fixed and pinned by tests (see below) |
+| Scoped headless run: `claude -p "/atelier Refine the settings screen in index.html"` on a fictional field-notes app, with this branch's skill and reviewer agent copied into a scratch project | Stopped at the 5-hour usage limit after pass 2 (details below) |
+| Resume: a **new** headless session with the fixed skill (after `824086f`), on the same interrupted project, whose `STATE.md` was stale at step 5 | PASS. It continued from the pass folders instead of restarting. It ran one review-and-fix pass (pass 3, a fresh reviewer, 0 measured findings), then a fresh verification review (pass 4, 0 measured), and wrote DESIGN.md with the open findings under Exceptions. It checked a pressed-state colour with `atelier.py contrast` (6.29:1, below the brief's 7:1 floor, then fixed). It did not create a ledger, which is correct when unattended. Cost: under the $5 cap |
+
+The headless run used the skill as of commit `c374a69`, before the QA fixes. What it did, unprompted:
+
+- It captured a pass 0 baseline (7 measured findings), two reference sites, and passes 1 and 2 with `--state`, `--pseudo-locale` and `--compare`.
+- It made a build-versus-references sheet and a pass-versus-pass sheet.
+- It wrote `review/BRIEF.md` and `review/STATE.md`.
+- Pass 1 resolved all 7 measured findings with none new. Pass 2 stayed at 0, and its one remaining pattern question (system-ui only) is a choice the brief made.
+
+![Fieldbook settings, pass 0 and pass 1](screens/d-fieldbook-pass0-pass1.jpg)
+
+The QA review and the run led to these fixes:
+
+- Contrast now composites every group `opacity` along the path, not only below the first opaque background.
+- Ratios are truncated, so 4.496 no longer passes as 4.5.
+- Removed false positives:
+  - text moved out of its box (`text-indent`, `left:-9999px`);
+  - a transparent focus outline, which is the forced-colours technique;
+  - an outline that is only part of a two-colour indicator;
+  - text inside a `display:none` container;
+  - the name of an SVG child;
+  - a submit input with no value;
+  - an element off the left edge treated as overflow.
+- `capture` no longer fails on:
+  - a strict CSP (it now uses `bypass_csp`);
+  - a page that navigates mid-measure;
+  - an SVG document;
+  - a bad `--compare` path (it is now checked before capturing).
+- The pseudo-locale pass reloads the target URL, not the page a `--state` click navigated to.
+- The ground colour is the deepest viewport-wide fill, so an `#app` wrapper counts.
+- The board requests each font separately, so one face without a bold weight cannot break the others, and it writes font names as text.
+- `sheet` requires an image suffix and leaves no temporary file behind.
+- The run wrote its own contrast script to choose token colours, so `atelier.py contrast` now does that job.
+- It left `STATE.md` at step 5, so `capture` now keeps the "Latest capture" line current.
+
+The direction board, with a deliberately failing third palette:
+
+![Direction board](screens/d-direction-board.jpg)
+
 ## Not tested
 
 - Interactive mode (three directions, then waiting for a pick). Only unattended runs were exercised.
 - `/browse` as the capture tool. Every run chose Python Playwright.
 - Screen readers, non-English content, right-to-left layouts.
 - B3 to completion, and whether it records skipped kit items in DESIGN.md.
+- 0.2.0:
+  - **Interactive direction board:** a person picking from `board.png` has not been tested. The board was rendered and checked by hand.
+  - **The ledger:** not tested across real projects, only in tests.
+  - **The `/browse` path:** running `measure.js` and then `report` has not been tested.
+  - **Pseudo-locale:** not checked against real right-to-left or CJK text.
 
 ## Known minor gaps
 

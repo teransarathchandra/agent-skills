@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clean control fixture</title>
+<style>
+  body { margin: 0; background: #f7f9fb; color: #14202b; font: 17px/1.55 Georgia, serif; }
+  header, main { max-width: 640px; margin: 0 auto; padding: 24px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; color: #f0f0f0; }
+  .skip { position: absolute; left: -9999px; top: 8px; background: #14202b; color: #fff; padding: 8px 12px; }
+  .skip:focus { left: 8px; }
+  nav.menu { visibility: hidden; position: absolute; }
+  a { color: #0b4f8a; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #0b4f8a; outline-offset: 2px; }
+  button { font: inherit; padding: 10px 16px; min-height: 44px; background: #14202b; color: #fff; border: 0; }
+  button:disabled { background: #e6e9ec; color: #b9c0c6; }
+  .cb { position: absolute; opacity: 0; }
+  .cb + label { display: inline-block; padding: 10px 14px; min-height: 44px; border: 2px solid #14202b; }
+  .cb:focus-visible + label { outline: 3px solid #0b4f8a; outline-offset: 2px; }
+  .deco { color: #e9edf0; font-size: 14px; }
+  .icon-btn { width: 44px; height: 44px; overflow: hidden; text-indent: -5000px; background: #14202b; color: #ccc; }
+  .hc:focus-visible { outline: 3px solid transparent; background: #ffdd00; color: #14202b; box-shadow: 0 4px #14202b; }
+</style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header><h1>Tide tables for small harbours</h1></header>
+  <nav class="menu" aria-label="Menu"><a href="#a">A long hidden menu item that is not on screen</a></nav>
+  <main id="main">
+    <p>Read the morning tide, then <a href="#b">see the full week</a> before you sail. <span class="sr-only">Low-contrast screen-reader text</span></p>
+    <p class="deco" aria-hidden="true">decorative flourish text</p>
+    <p><button type="button" class="icon-btn">Search tides</button> <a class="hc" href="#c">High-contrast focus style</a></p>
+    <p><button type="button">Show this week</button> <button type="button" disabled>Archived</button></p>
+    <div style="display: none"><p>A desktop-only paragraph hidden by its wrapper at every width here.</p></div>
+    <p><a href="#d"><svg width="24" height="24" aria-label="Tide chart" role="img"><rect width="24" height="24"/></svg></a>
+       <input type="submit" style="min-height: 44px"></p>
+    <p><input type="checkbox" id="alerts" class="cb"><label for="alerts">Tide alerts</label></p>
+    <details><summary>Notes</summary><p>Hidden detail text that only shows when opened.</p></details>
+    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40'/%3E%3C/svg%3E" width="40" height="40" alt="">
+  </main>
+</body>
+</html>

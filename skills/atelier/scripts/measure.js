@@ -1,0 +1,640 @@
+/*
+ * Atelier in-page measurement. No dependencies.
+ *
+ * Load this file into a rendered page with any browser tool, then call:
+ *   atelierMeasure()        -> facts about the page as rendered at the current viewport (JSON-safe object)
+ *   atelierFocusSnapshot()  -> record the resting style of every focusable element (call before tabbing)
+ *   atelierFocusCheck()     -> after a Tab press: did the focused element visibly change?
+ *
+ * It reports facts, not verdicts. atelier.py turns them into evidence.md; any other tool can read the JSON.
+ * Colours are normalised to sRGB rgba through a canvas, so oklch(), lab() and color() values are measured too.
+ */
+(function () {
+  "use strict";
+
+  var canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
+  canvas.width = canvas.height = 1;
+  var ctx = canvas.getContext("2d", { willReadFrequently: true });
+  var colourCache = Object.create(null);
+  var RGB_RE = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/;
+
+  /** Any CSS colour string -> [r, g, b, a] in sRGB (0-255, alpha 0-1), or null. */
+  function rgba(css) {
+    if (!css) return null;
+    if (css in colourCache) return colourCache[css];
+    var out = null;
+    var m = RGB_RE.exec(css.trim());
+    if (m) {
+      var a = m[4] === undefined ? 1 : (m[4].slice(-1) === "%" ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+      out = [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3]), a];
+    } else if (css === "transparent") {
+      out = [0, 0, 0, 0];
+    } else if (typeof CSS === "undefined" || CSS.supports("color", css)) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = "#000";
+      ctx.fillStyle = css;
+      ctx.fillRect(0, 0, 1, 1);
+      var d = ctx.getImageData(0, 0, 1, 1).data;
+      out = [d[0], d[1], d[2], Math.round((d[3] / 255) * 1000) / 1000];
+    }
+    colourCache[css] = out;
+    return out;
+  }
+
+  function over(top, bottom) {
+    // Source-over compositing of an rgba colour on an opaque one.
+    var a = top[3];
+    return [
+      Math.round(top[0] * a + bottom[0] * (1 - a)),
+      Math.round(top[1] * a + bottom[1] * (1 - a)),
+      Math.round(top[2] * a + bottom[2] * (1 - a)),
+      1,
+    ];
+  }
+
+  function luminance(c) {
+    function ch(v) {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  }
+
+  function ratio(a, b) {
+    var la = luminance(a), lb = luminance(b);
+    // Truncated, never rounded up: 4.496 must not pass as 4.5.
+    return Math.floor(((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)) * 100) / 100;
+  }
+
+  function hex(c) {
+    return "#" + [c[0], c[1], c[2]].map(function (v) { return ("0" + v.toString(16)).slice(-2); }).join("");
+  }
+
+  function selectorOf(el) {
+    var parts = [];
+    for (var i = 0; el && el.nodeType === 1 && i < 3; i++, el = el.parentElement) {
+      var s = el.tagName.toLowerCase();
+      if (el.id) { parts.unshift(s + "#" + el.id); break; }
+      var cls = (typeof el.className === "string" ? el.className : "").trim().split(/\s+/).filter(Boolean).slice(0, 2);
+      if (cls.length) s += "." + cls.join(".");
+      parts.unshift(s);
+    }
+    return parts.join(" > ");
+  }
+
+  function sample(text) {
+    text = text.replace(/\s+/g, " ").trim();
+    return text.length > 48 ? text.slice(0, 47) + "…" : text;
+  }
+
+  function visible(el) {
+    if (el.checkVisibility) {
+      if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    } else {
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || +cs.opacity === 0) return false;
+    }
+    var r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
+  function screenReaderOnly(el) {
+    for (var i = 0; el && i < 4; i++, el = el.parentElement) {
+      var r = el.getBoundingClientRect();
+      var cs = getComputedStyle(el);
+      if (r.width <= 1 && r.height <= 1 && cs.overflow !== "visible") return true;
+      if (cs.clip && cs.clip.indexOf("rect(0") === 0) return true;
+      if (cs.clipPath && /inset\(\s*50%/.test(cs.clipPath)) return true;
+    }
+    return false;
+  }
+
+  /** Text moved out of its own box (text-indent, offscreen positioning) is hidden text, not visible text. */
+  function textOutOfBox(el) {
+    var range = document.createRange();
+    for (var c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 3 || !/\S/.test(c.nodeValue)) continue;
+      range.selectNodeContents(c);
+      var t = range.getBoundingClientRect();
+      if (t.right < -window.scrollX || t.bottom < -window.scrollY) return true; // the -9999px pattern
+      var cs = getComputedStyle(el);
+      if (cs.overflowX === "visible" && cs.overflowY === "visible") return false;
+      var b = el.getBoundingClientRect();
+      return t.right <= b.left || t.left >= b.right || t.bottom <= b.top || t.top >= b.bottom;
+    }
+    return false;
+  }
+
+  function ariaHidden(el) {
+    return !!el.closest('[aria-hidden="true"], [inert]');
+  }
+
+  function mix(a, b, o) {
+    return [Math.round(a[0] * o + b[0] * (1 - o)), Math.round(a[1] * o + b[1] * (1 - o)), Math.round(a[2] * o + b[2] * (1 - o)), 1];
+  }
+
+  /**
+   * The colour actually behind an element (and, given fg, the text colour as seen), composited along the
+   * ancestor path with every background and every group opacity. {unmeasurable: reason} when an image or
+   * gradient can show through.
+   */
+  function backdrop(el, fg) {
+    var path = [];
+    for (var node = el; node && node.nodeType === 1; node = node.parentElement) path.push(node);
+    var opaqueSeen = false, faded = false;
+    for (var i = 0; i < path.length; i++) {
+      var cs = getComputedStyle(path[i]);
+      if (cs.backgroundImage && cs.backgroundImage !== "none" && (!opaqueSeen || faded)) {
+        return { unmeasurable: /gradient\(/.test(cs.backgroundImage) ? "gradient behind text" : "image behind text" };
+      }
+      var c = rgba(cs.backgroundColor) || [0, 0, 0, 0];
+      if (c[3] >= 1) opaqueSeen = true;
+      if (opaqueSeen && +cs.opacity < 1) faded = true;
+    }
+    // Paint from the root down; a group opacity mixes its whole subtree with what lies behind it.
+    function paint(i, canvas) {
+      var cs = getComputedStyle(path[i]);
+      var c = rgba(cs.backgroundColor) || [0, 0, 0, 0];
+      var here = c[3] > 0 ? over(c, canvas) : canvas;
+      var res = i === 0 ? { bg: here, fg: fg ? over(fg, here) : null } : paint(i - 1, here);
+      var o = +cs.opacity;
+      if (o < 1) res = { bg: mix(res.bg, canvas, o), fg: res.fg ? mix(res.fg, canvas, o) : null };
+      return res;
+    }
+    return paint(path.length - 1, [255, 255, 255, 1]);
+  }
+
+  function textElements() {
+    var seen = new Set(), out = [];
+    var walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!/\S/.test(n.nodeValue)) continue;
+      var el = n.parentElement;
+      if (!el || seen.has(el)) continue;
+      var tag = el.tagName;
+      if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE" || tag === "OPTION") continue;
+      seen.add(el);
+      out.push(el);
+    }
+    return out;
+  }
+
+  function ownText(el) {
+    var t = "";
+    for (var c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3) t += c.nodeValue;
+    return t.replace(/\s+/g, " ").trim();
+  }
+
+  function firstFamily(stack) {
+    return (stack || "").split(",")[0].trim().replace(/^["']|["']$/g, "");
+  }
+
+  function isLarge(px, weight) {
+    return px >= 24 || (px >= 18.66 && weight >= 700);
+  }
+
+  var measureCtx = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+  function charsPerLine(el, cs) {
+    measureCtx.font = cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
+    var s = "the quick brown fox jumps over a lazy dog and keeps reading";
+    var w = measureCtx.measureText(s).width / s.length;
+    return w > 0 ? Math.round(el.clientWidth / w) : 0;
+  }
+
+  function cardLike(el, cs) {
+    var radius = parseFloat(cs.borderTopLeftRadius) || 0;
+    var border = (parseFloat(cs.borderTopWidth) || 0) > 0 && (rgba(cs.borderTopColor) || [0, 0, 0, 0])[3] > 0;
+    var shadow = cs.boxShadow && cs.boxShadow !== "none";
+    var fill = (rgba(cs.backgroundColor) || [0, 0, 0, 0])[3] > 0;
+    return radius >= 6 && (border || shadow || fill);
+  }
+
+  var INTERACTIVE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"])';
+
+  function accessibleName(el) {
+    var by = el.getAttribute("aria-labelledby");
+    if (by) {
+      var t = by.split(/\s+/).map(function (id) { var r = document.getElementById(id); return r ? r.textContent : ""; }).join(" ").trim();
+      if (t) return { name: t, how: "aria-labelledby" };
+    }
+    var al = (el.getAttribute("aria-label") || "").trim();
+    if (al) return { name: al, how: "aria-label" };
+    var tag = el.tagName;
+    if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") {
+      var type = (el.getAttribute("type") || "").toLowerCase();
+      if (type === "submit" || type === "reset") {
+        return { name: (el.getAttribute("value") || "").trim() || type, how: "value or default" };
+      }
+      if (type === "button" && (el.value || "").trim()) return { name: el.value, how: "value" };
+      if (type === "image" && (el.getAttribute("alt") || "").trim()) return { name: el.alt, how: "alt" };
+      if (el.labels && el.labels.length) {
+        var lt = Array.prototype.map.call(el.labels, function (l) { return l.textContent; }).join(" ").trim();
+        if (lt) return { name: lt, how: "label" };
+      }
+      if ((el.getAttribute("title") || "").trim()) return { name: el.title, how: "title" };
+      if ((el.getAttribute("placeholder") || "").trim()) return { name: el.placeholder, how: "placeholder only" };
+      return { name: "", how: "none" };
+    }
+    var text = (el.innerText || "").trim();
+    if (text) return { name: text, how: "content" };
+    var labelled = el.querySelector("[aria-label]");
+    if (labelled && labelled.getAttribute("aria-label").trim()) return { name: labelled.getAttribute("aria-label"), how: "child aria-label" };
+    var img = el.querySelector("img[alt]");
+    if (img && img.alt.trim()) return { name: img.alt, how: "img alt" };
+    var svgTitle = el.querySelector("svg title");
+    if (svgTitle && svgTitle.textContent.trim()) return { name: svgTitle.textContent, how: "svg title" };
+    if ((el.getAttribute("title") || "").trim()) return { name: el.title, how: "title" };
+    return { name: "", how: "none" };
+  }
+
+  function inlineInText(el) {
+    var cs = getComputedStyle(el);
+    if (cs.display !== "inline") return false;
+    var parent = el.parentElement;
+    if (!parent) return false;
+    return (parent.textContent || "").trim().length > (el.textContent || "").trim().length + 20;
+  }
+
+  function tokens() {
+    var names = new Set(), unreadable = 0, reducedMotion = false;
+    function walk(rules) {
+      for (var i = 0; i < rules.length; i++) {
+        var r = rules[i];
+        if (r.media && /prefers-reduced-motion/.test(r.media.mediaText || "")) reducedMotion = true;
+        if (r.style) {
+          for (var j = 0; j < r.style.length; j++) if (r.style[j].indexOf("--") === 0) names.add(r.style[j]);
+        }
+        if (r.cssRules) walk(r.cssRules);
+      }
+    }
+    for (var s = 0; s < document.styleSheets.length; s++) {
+      try { walk(document.styleSheets[s].cssRules); } catch (e) { unreadable++; }
+    }
+    var root = getComputedStyle(document.documentElement);
+    var colours = {};
+    names.forEach(function (n) {
+      var v = root.getPropertyValue(n).trim();
+      if (!v || /^-?[\d.]+(px|rem|em|%|ms|s)?$/.test(v)) return;
+      if (typeof CSS !== "undefined" && !CSS.supports("color", v)) return;
+      var c = rgba(v);
+      if (c && c[3] > 0) colours[n] = c;
+    });
+    return { colours: colours, count: names.size, unreadableSheets: unreadable, reducedMotionRule: reducedMotion };
+  }
+
+  function atelierMeasure() {
+    var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var scrollX = window.scrollX, scrollY = window.scrollY;
+    var docEl = document.scrollingElement || document.documentElement;
+    var result = {
+      viewport: { width: vw, height: vh, dpr: window.devicePixelRatio },
+      document: {
+        lang: document.documentElement.getAttribute("lang") || "",
+        title: document.title || "",
+        height: docEl.scrollHeight,
+        iframes: document.querySelectorAll("iframe").length,
+      },
+      text: [], unmeasurable: [], placeholders: [], fills: [], borders: [], shadows: [],
+      gradients: [], glass: 0, animated: 0, uppercaseTracked: 0, textElements: 0,
+      longMeasure: [], hiddenText: [], targets: [], names: [], images: [],
+      cardRows: [], nestedCards: 0, headings: [], overflow: null, fonts: {}, clipped: [], overlays: [],
+      firstViewport: { largest: null, actions: 0, mediaShare: 0, centred: false },
+    };
+
+    var groups = Object.create(null);
+    textElements().forEach(function (el) {
+      var cs = getComputedStyle(el);
+      var text = ownText(el);
+      if (!text) return;
+      if (ariaHidden(el)) return;
+      if (!visible(el)) {
+        if (text.length >= 20 && el.getClientRects().length > 0 && cs.display !== "contents" && !el.closest("[hidden], dialog:not([open]), details:not([open]), [role=menu], [role=dialog], [role=tooltip], nav")) {
+          result.hiddenText.push({ selector: selectorOf(el), text: sample(text) });
+        }
+        return;
+      }
+      if (screenReaderOnly(el) || textOutOfBox(el)) return;
+      if (el.closest(":disabled, [aria-disabled=\"true\"]")) return; // inert controls are exempt from contrast
+      result.textElements++;
+      var px = parseFloat(cs.fontSize), weight = parseInt(cs.fontWeight, 10) || 400;
+      var fg = rgba(cs.color) || [0, 0, 0, 1];
+      var back = backdrop(el, fg);
+      var family = firstFamily(cs.fontFamily);
+      var fkey = family + "|" + px + "|" + weight;
+      result.fonts[fkey] = (result.fonts[fkey] || 0) + text.length;
+      var tr = el.getBoundingClientRect();
+      if (tr.top + scrollY < vh) {
+        var fv = result.firstViewport;
+        if (!fv.largest || px > fv.largest.size) {
+          fv.largest = { size: px, text: sample(text), selector: selectorOf(el) };
+          fv.centred = cs.textAlign === "center" && Math.abs((tr.left + tr.right) / 2 - vw / 2) < vw * 0.05;
+        }
+      }
+      if (cs.textTransform === "uppercase" || (text.length >= 3 && /[A-Z]/.test(text) && text === text.toUpperCase())) {
+        if ((parseFloat(cs.letterSpacing) || 0) >= 0.04 * px) result.uppercaseTracked++;
+      }
+      if (/^(P|LI|DD|BLOCKQUOTE)$/.test(el.tagName) && text.length > 200) {
+        var cpl = charsPerLine(el, cs);
+        if (cpl > 0) result.longMeasure.push({ selector: selectorOf(el), chars: cpl });
+      }
+      if (el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== "visible" && el.clientWidth > 0) {
+        if (result.clipped.length < 40) result.clipped.push({ selector: selectorOf(el), text: sample(text), shown: el.clientWidth, needed: el.scrollWidth, ellipsis: cs.textOverflow === "ellipsis", title: !!(el.title || el.closest("[title]")) });
+      }
+      if (back.unmeasurable) {
+        if (result.unmeasurable.length < 40) result.unmeasurable.push({ selector: selectorOf(el), text: sample(text), reason: back.unmeasurable });
+        return;
+      }
+      var effective = back.fg;
+      var large = isLarge(px, weight);
+      var key = hex(effective) + "|" + hex(back.bg) + "|" + (large ? "L" : "N");
+      var g = groups[key];
+      if (!g) {
+        g = groups[key] = {
+          fg: hex(effective), bg: hex(back.bg), large: large, ratio: ratio(effective, back.bg),
+          required: large ? 3 : 4.5, count: 0, chars: 0, selector: selectorOf(el), text: sample(text), size: px, weight: weight,
+        };
+      }
+      g.count++;
+      g.chars += text.length;
+    });
+    Object.keys(groups).forEach(function (k) { result.text.push(groups[k]); });
+
+    // Placeholders need 4.5:1 too.
+    document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(function (el) {
+      if (!visible(el) || !el.placeholder.trim()) return;
+      var pc = rgba(getComputedStyle(el, "::placeholder").color);
+      var back = pc ? backdrop(el, pc) : { unmeasurable: "no colour" };
+      if (back.unmeasurable) return;
+      var eff = back.fg;
+      result.placeholders.push({ selector: selectorOf(el), fg: hex(eff), bg: hex(back.bg), ratio: ratio(eff, back.bg), required: 4.5 });
+    });
+
+    var all = document.body ? document.body.getElementsByTagName("*") : [];
+    var fillMap = Object.create(null), borderMap = Object.create(null);
+    var docH = Math.max(docEl.scrollHeight, vh);
+    var wide = [];
+    var painted = [document.documentElement, document.body].concat(Array.prototype.slice.call(all));
+    for (var i = 0; i < painted.length; i++) {
+      var el = painted[i];
+      if (!el) continue;
+      var cs = getComputedStyle(el);
+      if (cs.display === "none") continue;
+      var r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      var area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * r.height;
+      var bgc = rgba(cs.backgroundColor);
+      if (bgc && bgc[3] >= 0.95 && r.width >= 0.9 * vw && area > 0) wide.push([area, hex(bgc)]);
+      if (bgc && bgc[3] >= 0.5 && area > 0) {
+        var bk = hex(bgc);
+        fillMap[bk] = fillMap[bk] || { colour: bk, area: 0, selector: selectorOf(el) };
+        fillMap[bk].area += area;
+      }
+      var bw = parseFloat(cs.borderTopWidth) || 0;
+      var bc = rgba(cs.borderTopColor);
+      if (bw > 0 && bc && bc[3] >= 0.5 && cs.borderTopStyle !== "none") {
+        var bkk = hex(bc);
+        borderMap[bkk] = borderMap[bkk] || { colour: bkk, length: 0, selector: selectorOf(el) };
+        borderMap[bkk].length += r.width;
+      }
+      if (cs.boxShadow && cs.boxShadow !== "none" && result.shadows.length < 200) {
+        result.shadows.push({ selector: selectorOf(el), value: cs.boxShadow, normalized: (cs.boxShadow.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || []).map(function (c) { var v = rgba(c); return v ? [hex(v), v[3]] : null; }) });
+      }
+      if (/gradient\(/.test(cs.backgroundImage) && area > 0) {
+        var stops = cs.backgroundImage.match(/(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g) || [];
+        stops.forEach(function (stop) {
+          var sc = rgba(stop);
+          if (!sc || sc[3] < 0.5) return;
+          var sk = hex(sc);
+          fillMap[sk] = fillMap[sk] || { colour: sk, area: 0, selector: selectorOf(el) };
+          fillMap[sk].area += area / stops.length;
+        });
+      }
+      if (/gradient\(/.test(cs.backgroundImage) && r.width * r.height >= 0.15 * vw * vh) {
+        result.gradients.push({ selector: selectorOf(el), area: Math.round((r.width * r.height) / (vw * vh) * 100) / 100 });
+      }
+      var bf = cs.backdropFilter || cs.webkitBackdropFilter || "";
+      if (/blur\(/.test(bf)) result.glass++;
+      if (cs.animationName && cs.animationName !== "none") result.animated++;
+      if ((cs.position === "fixed" || cs.position === "sticky") && r.width * r.height >= 0.25 * vw * vh && r.top < vh && r.bottom > 0) {
+        result.overlays.push({ selector: selectorOf(el), position: cs.position, share: Math.round((r.width * r.height) / (vw * vh) * 100) / 100 });
+      }
+      if (/^(IMG|VIDEO|CANVAS|PICTURE)$/.test(el.tagName) || (cs.backgroundImage && /url\(/.test(cs.backgroundImage))) {
+        var top = Math.max(r.top + scrollY, 0), bottom = Math.min(r.bottom + scrollY, vh);
+        if (bottom > top && r.top + scrollY < vh) {
+          var share = (bottom - top) * Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) / (vw * vh);
+          result.firstViewport.mediaShare = Math.max(result.firstViewport.mediaShare, Math.round(share * 100) / 100);
+        }
+      }
+      if (cardLike(el, cs)) {
+        var anc = el.parentElement;
+        for (var d = 0; anc && d < 6; d++, anc = anc.parentElement) {
+          if (cardLike(anc, getComputedStyle(anc))) { result.nestedCards++; break; }
+        }
+      }
+    }
+    Object.keys(fillMap).forEach(function (k) { result.fills.push(fillMap[k]); });
+    Object.keys(borderMap).forEach(function (k) { result.borders.push(borderMap[k]); });
+
+    // The ground: what the page itself is painted with.
+    // The deepest viewport-wide opaque fill close to the largest one (an #app wrapper over a white body wins).
+    result.ground = "#ffffff";
+    var maxWide = wide.reduce(function (m, w) { return Math.max(m, w[0]); }, 0);
+    wide.forEach(function (w) { if (w[0] >= 0.8 * maxWide) result.ground = w[1]; });
+
+    // Rows of three or more equal, card-like siblings.
+    var parents = new Set();
+    for (var p = 0; p < all.length; p++) if (all[p].children.length >= 3) parents.add(all[p]);
+    parents.forEach(function (parent) {
+      var kids = Array.prototype.filter.call(parent.children, function (k) { return visible(k); });
+      if (kids.length < 3) return;
+      var rects = kids.map(function (k) { return k.getBoundingClientRect(); });
+      var rowTop = rects[0].top, inRow = rects.filter(function (r) { return Math.abs(r.top - rowTop) < 2; });
+      if (inRow.length < 3) return;
+      var w0 = inRow[0].width;
+      if (w0 < 120 || !inRow.every(function (r) { return Math.abs(r.width - w0) < 3; })) return;
+      var cards = kids.slice(0, inRow.length).filter(function (k) { return cardLike(k, getComputedStyle(k)); }).length;
+      if (cards === inRow.length) result.cardRows.push({ selector: selectorOf(parent), perRow: inRow.length, items: kids.length });
+    });
+
+    // Targets, names, images.
+    document.querySelectorAll(INTERACTIVE).forEach(function (el) {
+      if (!visible(el) || ariaHidden(el) || screenReaderOnly(el)) return;
+      var n = accessibleName(el);
+      if (!n.name.trim() || n.how === "placeholder only") {
+        result.names.push({ selector: selectorOf(el), how: n.how, tag: el.tagName.toLowerCase() });
+      }
+      if (inlineInText(el)) return;
+      var r = el.getBoundingClientRect();
+      var type = (el.getAttribute("type") || "").toLowerCase();
+      if ((type === "checkbox" || type === "radio") && el.labels && el.labels.length) {
+        r = el.labels[0].getBoundingClientRect();
+      }
+      if (r.top + scrollY < vh && /^(A|BUTTON)$/.test(el.tagName)) result.firstViewport.actions++;
+      result.targets.push({ selector: selectorOf(el), x: r.left + scrollX, y: r.top + scrollY, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 });
+    });
+    document.querySelectorAll("img").forEach(function (img) {
+      if (!visible(img) || ariaHidden(img)) return;
+      var r = img.getBoundingClientRect();
+      var issue = null;
+      if (!img.hasAttribute("alt")) issue = "missing alt";
+      else if (img.complete && img.naturalWidth === 0) issue = "broken";
+      else if (img.naturalWidth > 0 && !/\.svg(\?|$)/i.test(img.currentSrc || img.src) && r.width * window.devicePixelRatio > img.naturalWidth * 1.5) issue = "upscaled " + img.naturalWidth + "px to " + Math.round(r.width * window.devicePixelRatio) + "px";
+      if (issue) result.images.push({ selector: selectorOf(img), issue: issue, src: (img.currentSrc || img.src || "").split("/").pop().slice(0, 60) });
+    });
+
+    document.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach(function (h) {
+      if (!visible(h) && !screenReaderOnly(h)) return;
+      result.headings.push({ level: +h.tagName[1], text: sample(h.textContent || "") });
+    });
+
+    // Horizontal overflow, with the outermost elements that cause it.
+    if (docEl.scrollWidth > vw + 1) {
+      var culprits = [];
+      for (var q = 0; q < all.length && culprits.length < 200; q++) {
+        var e = all[q], rr = e.getBoundingClientRect();
+        if (rr.width <= 0 || rr.right <= vw + 1) continue; // only rightward overflow scrolls the page
+        var cs2 = getComputedStyle(e);
+        if (cs2.position === "fixed" || cs2.display === "none") continue;
+        var clipped = false;
+        for (var a2 = e.parentElement; a2 && a2 !== document.body && a2 !== document.documentElement; a2 = a2.parentElement) {
+          var ox = getComputedStyle(a2).overflowX;
+          if (ox !== "visible") { clipped = true; break; }
+        }
+        if (!clipped) culprits.push(e);
+      }
+      var outer = culprits.filter(function (c) { return culprits.indexOf(c.parentElement) === -1; });
+      result.overflow = {
+        scrollWidth: docEl.scrollWidth,
+        culprits: outer.slice(0, 5).map(function (c) { var b = c.getBoundingClientRect(); return { selector: selectorOf(c), left: Math.round(b.left), right: Math.round(b.right) }; }),
+      };
+    }
+
+    result.tokens = tokens();
+    result.webfonts = [];
+    if (document.fonts) {
+      document.fonts.forEach(function (f) {
+        if (f.status === "loaded") {
+          var fam = f.family.replace(/^["']|["']$/g, "");
+          if (result.webfonts.indexOf(fam) === -1) result.webfonts.push(fam);
+        }
+      });
+    }
+    return result;
+  }
+
+  var FOCUS_PROPS = ["outlineStyle", "outlineWidth", "outlineColor", "boxShadow", "borderTopColor", "borderBottomColor",
+    "borderBottomWidth", "backgroundColor", "color", "textDecorationLine", "textDecorationThickness"];
+  var resting = new WeakMap();
+  var order = new WeakMap();
+
+  function styleOf(el) {
+    var cs = getComputedStyle(el), o = {};
+    FOCUS_PROPS.forEach(function (p) { o[p] = cs[p]; });
+    ["::before", "::after"].forEach(function (ps) {
+      var pcs = getComputedStyle(el, ps);
+      o[ps] = pcs.content + "|" + pcs.opacity + "|" + pcs.backgroundColor + "|" + pcs.transform + "|" + pcs.width;
+    });
+    return o;
+  }
+
+  /** Elements that can carry a visually hidden control's focus style: its labels and next sibling. */
+  function proxiesOf(el) {
+    var out = [];
+    if (el.labels) Array.prototype.forEach.call(el.labels, function (l) { out.push(l); });
+    if (el.nextElementSibling) out.push(el.nextElementSibling);
+    return out;
+  }
+
+  function atelierFocusSnapshot() {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    var n = 0;
+    document.querySelectorAll(INTERACTIVE).forEach(function (el) {
+      resting.set(el, styleOf(el));
+      proxiesOf(el).forEach(function (p) { if (!resting.has(p)) resting.set(p, styleOf(p)); });
+      order.set(el, n);
+      n++;
+    });
+    return n;
+  }
+
+  function diffStyle(el) {
+    var before = resting.get(el);
+    if (!before) return ["(not snapshotted)"];
+    var now = styleOf(el);
+    return Object.keys(now).filter(function (k) { return now[k] !== before[k]; });
+  }
+
+  function atelierFocusCheck() {
+    var el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return null;
+    var changed = diffStyle(el);
+    var fr = el.getBoundingClientRect();
+    var onScreen = fr.right > 0 && fr.left < window.innerWidth && fr.bottom > 0 && fr.top < window.innerHeight;
+    var shown = el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : getComputedStyle(el).visibility !== "hidden";
+    var res = { index: order.has(el) ? order.get(el) : -1, selector: selectorOf(el), tag: el.tagName.toLowerCase(), changed: changed, visible: shown && onScreen };
+    // A visually hidden control (opacity 0 or 1px, e.g. a custom checkbox) shows focus on its label or sibling.
+    var hiddenControl = (el.checkVisibility && !el.checkVisibility({ opacityProperty: true })) || fr.width <= 1 || fr.height <= 1;
+    if (hiddenControl) {
+      res.hiddenControl = true;
+      res.changed = []; // its own outline is invisible; only the label or sibling can show focus
+      proxiesOf(el).forEach(function (p) {
+        var pc = diffStyle(p);
+        if (pc.length && pc[0] !== "(not snapshotted)" && visible(p)) { res.changed = res.changed.concat(pc); res.proxy = selectorOf(p); }
+      });
+      var pr = proxiesOf(el).filter(visible)[0];
+      if (pr) {
+        var r2 = pr.getBoundingClientRect();
+        res.visible = r2.right > 0 && r2.left < window.innerWidth && r2.bottom > 0 && r2.top < window.innerHeight;
+      }
+    }
+    var cs = getComputedStyle(el);
+    var oc = rgba(cs.outlineColor);
+    // A transparent outline is the forced-colours technique; the visible indicator is drawn another way.
+    if (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 && el.parentElement && oc && oc[3] >= 0.5) {
+      var back = backdrop(el.parentElement);
+      if (!back.unmeasurable) res.outlineRatio = ratio(over(oc, back.bg), back.bg);
+    }
+    return res;
+  }
+
+  var ACCENTS = { a: "å", b: "ƀ", c: "ç", d: "ð", e: "é", g: "ĝ", h: "ĥ", i: "î", j: "ĵ", k: "ķ", l: "ļ", n: "ñ", o: "ö", r: "ŕ", s: "š", t: "ţ", u: "û", w: "ŵ", y: "ý", z: "ž",
+    A: "Å", C: "Ç", E: "É", I: "Î", O: "Ö", S: "Š", U: "Û" };
+  var FILLER = ["ļöŕéḿ", "îþšûḿ", "ðöļöŕ", "šîţ", "åḿéţ", "çöñšé", "ţéţûŕ"];
+
+  /** Pseudo-localise visible text in place: accented, and about 40% longer (more for short labels). */
+  function pseudo(t, seed) {
+    var grow = Math.max(3, Math.round(t.trim().length * (t.trim().length <= 20 ? 0.6 : 0.35)));
+    var extra = "", k = 0;
+    while (extra.length < grow) extra += " " + FILLER[(k++ + seed) % FILLER.length];
+    return t.replace(/[A-Za-z]/g, function (ch) { return ACCENTS[ch] || ch; }).replace(/(\s*)$/, extra + "$1");
+  }
+
+  function atelierPseudoLocalize() {
+    var changed = 0;
+    textElements().forEach(function (el) {
+      if (!visible(el) || ariaHidden(el)) return;
+      for (var c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType !== 3 || !/\S/.test(c.nodeValue)) continue;
+        c.nodeValue = pseudo(c.nodeValue, changed++);
+      }
+    });
+    // Visible strings that live in attributes: placeholders and button-like input values.
+    document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(function (el) {
+      if (!visible(el) || !/\S/.test(el.placeholder)) return;
+      el.setAttribute("placeholder", pseudo(el.placeholder, changed++));
+    });
+    document.querySelectorAll('input[type="submit"], input[type="button"], input[type="reset"]').forEach(function (el) {
+      if (!visible(el)) return;
+      var type = el.getAttribute("type").toLowerCase();
+      var v = el.getAttribute("value") || (type === "reset" ? "Reset" : type === "submit" ? "Submit" : "");
+      if (!/\S/.test(v)) return;
+      el.value = pseudo(v, changed++);
+    });
+    return changed;
+  }
+
+  window.atelierMeasure = atelierMeasure;
+  window.atelierPseudoLocalize = atelierPseudoLocalize;
+  window.atelierFocusSnapshot = atelierFocusSnapshot;
+  window.atelierFocusCheck = atelierFocusCheck;
+})();

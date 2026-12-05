@@ -4,43 +4,33 @@ The builder is the worst judge of the build: it remembers what it intended and s
 
 ## Capture protocol
 
+`python <skill>/scripts/atelier.py capture` implements this protocol and measures the page as it goes ([evidence.md](evidence.md)). Use it whenever Python Playwright works; with another browser tool, follow the steps by hand and run measure.js through it.
+
 1. Plain static HTML can be captured from a `file://` URL. Start a dev server only when the project needs one and you are allowed to; run it in the background and stop it before reporting.
 2. Use the tool order and viewports from SKILL.md step 6 (heights: 1440×900, 1024×768, 390×844). Full-page captures, from the top of the document.
 3. Capture with motion on, after entrance motion finishes and fonts and images load, so content that stays hidden by a broken reveal is caught. Reduced motion is one extra capture (interaction.md).
    Full-page captures draw fixed and sticky elements (headers, mobile action bars) at one scroll position, often mid-page. Also take a viewport-only capture at 390 and treat a sticky element sitting mid-page in a full-page image as a capture artefact, not a layout bug, unless the viewport capture shows it too.
 4. Also capture key states: navigation menu open at 390, a hover or focus state of the primary control, and at least one empty, error or loading state for data surfaces.
-5. Save captures with names that say what they are, for example `review/pass1-1440.png`, `review/pass1-390-menu.png`.
+5. Save captures with names that say what they are, one folder per pass, for example `review/pass1/1440.png`, `review/pass1/390-menu.png`.
 6. **Open every capture** and check it shows what its name claims: no blank regions, no half-loaded page, right section. Recapture bad ones before review.
 
 If no browser tool works, say so in the report: "Visual review not done: screenshots not captured (reason)." Then review the code against the checks below and label that review as code-only. Never describe what a screen looks like from code alone as if it had been seen.
 
-Python Playwright fallback, when nothing else is available:
-
-```python
-from playwright.sync_api import sync_playwright
-with sync_playwright() as p:
-    b = p.chromium.launch()
-    for w, h in [(1440, 900), (1024, 768), (390, 844)]:
-        pg = b.new_page(viewport={"width": w, "height": h})  # motion on; reduced motion is a separate capture
-        pg.goto(URL, wait_until="networkidle")
-        pg.wait_for_timeout(1500)  # let entrance motion settle
-        pg.screenshot(path=f"review/pass{N}-{w}.png", full_page=True)
-        if w == 390:
-            pg.screenshot(path=f"review/pass{N}-390-viewport.png")
-    b.close()
-```
 
 ## The independent reviewer
 
 Spawn a fresh, read-only subagent with no access to the build conversation. Use the `atelier-reviewer` agent type when it is available (`teran-skills:atelier-reviewer` when installed as a plugin). Its tools are limited to Read, Glob and Grep, so "edit nothing" is enforced, not just requested. Without it (for example a hand-copied skill), use a general-purpose subagent and give it the instructions below. Do not use a search agent that returns short summaries, such as `Explore`: the rubric answers would be cut. Give it:
 
-- the capture file paths;
+- the capture file paths, and the pass's `evidence.md`;
+- a sheet of the build beside each reference capture (evidence.md, "Comparison sheets");
 - the Direction Brief (concept, references, personality and avoid list, signature, rationale);
-- the paths of this file and [patterns.md](patterns.md);
+- the paths of this file, [patterns.md](patterns.md) and [evidence.md](evidence.md);
 - the product summary, and the surface type;
 - the reference captures from direction.md, if any.
 
 With reference captures, the reviewer's first question is comparative: "Put the build next to each reference. What specifically makes the build look less finished, less specific or more generic?" Rank those gaps above rubric findings. A build that only passes the rubric but loses clearly to its references has not passed.
+
+With evidence.md, its measured rows are facts the reviewer cites, not re-judges from pixels; uncertain rows are leads to confirm in the captures; pattern questions are checked against the brief.
 
 Instruct it: review only from these inputs; edit nothing; open every image; return the findings ordered by impact, each with the evidence (which capture, where), why it matters for this product, and a concrete fix. It must also answer the rubric below in a line or two per heading, and name the strongest thing in the design so fixes do not erode it.
 
@@ -78,8 +68,8 @@ For each pass:
 2. Get the review.
 3. Rank the findings by impact on the user and on the identity. Material issues first: broken layout, unreadable text, wrong hierarchy, a missing state, an identity failure. Cosmetic notes last.
 4. Fix the material findings in one batch. Do not change things the review did not raise just to look busy, and do not weaken the strongest element it named.
-5. Recapture the same viewports and states.
-6. Compare before and after for each fix: improved, unchanged, or regressed. A regression is fixed before anything else.
+5. Recapture the same viewports and states into the next pass folder, with `--compare` pointing at the previous `evidence.json`.
+6. Compare before and after for each fix: improved, unchanged, or regressed, using the captures and evidence.md's resolved, new and persisting lists. A regression, or a new measured finding, is fixed before anything else.
 
 After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. The verification review's open findings go in the report as remaining issues.
 
@@ -89,8 +79,9 @@ Keep a short table in the report (or `review/CHANGELOG.md` for larger work):
 
 | Pass | Finding | Evidence | Change made | Result |
 |---|---|---|---|---|
-| 1 | Nav overlaps logo at 1024 | pass1-1024.png, header | Collapse nav to menu below 1100px | Fixed (pass2-1024.png) |
+| 1 | Nav overlaps logo at 1024 | pass1/1024.png, header | Collapse nav to menu below 1100px | Fixed (pass2/1024.png) |
+| 1 | Muted labels 3.9:1 | pass1/evidence.md, contrast | `--text-muted` darkened in OKLCH | Resolved (pass2/evidence.md) |
 
 ## Report wording
 
-State exactly what was verified and how: which viewports were captured, which states, who reviewed (fresh subagent or same context), and what was not checked. "Looks good" is not a finding; name what was seen.
+State exactly what was verified and how: which viewports were captured, which states, what was measured and what evidence.md lists as not measured, who reviewed (fresh subagent or same context), and what was not checked. "Looks good" is not a finding; name what was seen.
