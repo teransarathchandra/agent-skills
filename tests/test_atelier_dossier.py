@@ -137,6 +137,35 @@ class Dossier(unittest.TestCase):
         self.assertIn("evidence.json in pass2: could not be read", doc)
         self.assertIn("directions.json: mark exactly one direction", doc)
 
+    def test_a_scheme_variant_belongs_to_its_pass(self):
+        r = self.review
+        write_pass(r, "pass1", [text_group("#9a9a9a", "#f4f1ea")])
+        write_pass(r, "pass2", [text_group("#1d1f1c", "#f4f1ea")])
+        write_pass(r, "pass2-dark", [text_group("#777777", "#15171a", selector="p.dark")])
+        run(["dossier", str(r)])
+        doc = self.doc()
+        self.assertIn("variant of pass2", doc)
+        self.assertIn("1 resolved, 0 new, 0 persisting", doc, "pass2 is diffed against pass1, never against its dark variant")
+        self.assertNotIn("Since the pass before</th></tr><tr><td>pass2-dark", doc)
+        self.assertIn("Still open in pass2", doc)
+        self.assertIn("Also open in pass2-dark", doc)
+        self.assertNotIn("captured pass(es)", doc, "two passes and a variant are two passes")
+
+    def test_a_direction_without_a_name(self):
+        write_pass(self.review, "pass1", [text_group("#1d1f1c", "#f4f1ea")])
+        (self.review / "directions.json").write_text(json.dumps({"concept": "c", "ground": "#ffffff", "ink": "#000000"}), encoding="utf-8")
+        run(["dossier", str(self.review)])
+        self.assertIn("<h1>Atelier run</h1>", self.doc())
+
+    def test_captures_recorded_relative_to_another_folder(self):
+        folder = self.review / "pass1"
+        write_pass(self.review, "pass1", [text_group("#1d1f1c", "#f4f1ea")])
+        ev = json.loads((folder / "evidence.json").read_text(encoding="utf-8"))
+        ev["captures"] = {"1440 full page": "review/pass1/1440.png"}  # as recorded when capture ran from the project root
+        (folder / "evidence.json").write_text(json.dumps(ev), encoding="utf-8")
+        run(["dossier", str(self.review)])
+        self.assertIn('src="pass1/1440.png"', self.doc())
+
     def test_an_empty_or_missing_folder(self):
         run(["dossier", str(self.review)])
         self.assertIn("No captured pass.", self.doc())

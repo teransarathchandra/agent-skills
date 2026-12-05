@@ -148,6 +148,7 @@ Each `--state` (an open menu, a dialog, hover, focus, an error) is measured with
 - overlays, first-viewport shares (the accent budget), motion, the spacing rhythm and unused faces describe the page at rest and are not checked in a state;
 - a page control that the open state covers is not counted against the state's target sizes; a small close button inside it is;
 - a click that navigates to another page is noted with its path and not measured: capture that page on its own;
+- a name used at two widths (`390:menu` and `1440:menu`) is kept for both, as `menu-390` and `menu-1440`;
 - "nothing new measured" comes with how many more visible text elements the state showed than the page. For a click that changed nothing, it asks you to check the capture rather than calling the state clean.
 
 Write states for every surface that opens or changes in place: menus, dialogs, popovers, validation errors, empty and loading states. Measuring reads the page without scrolling, blurring or moving the pointer, so a menu that closes on scroll stays open while it is measured.
@@ -161,7 +162,7 @@ python <skill>/scripts/atelier.py dossier review   # writes review/dossier.html
 One HTML page for whoever reads the run, especially after an unattended one. It contains:
 
 - the picked direction's stances and the brief;
-- every pass in numeric order, with resolved, new and persisting findings, and what was resolved since the first pass;
+- every pass in numeric order, with resolved, new and persisting findings, and what was resolved since the first pass. A scheme capture such as `pass2-dark` is shown as a variant of `pass2`, never diffed as the next pass;
 - the measured findings still open in the last pass;
 - direction conformance, first pass against last;
 - the last pass's states, each survey, the references, the captures and sheets, and the run state;

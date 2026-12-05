@@ -63,6 +63,15 @@ class StateFindings(unittest.TestCase):
         roomy = dict(direction(), type_sizes_max=3, controls_max=2)
         self.assertFalse({"state|menu|type-scale", "state|menu|controls"} & {f["key"] for f in at.state_findings("menu", base, state, 1440, roomy)})
 
+    def test_a_page_colour_re_ranked_by_the_state_is_not_new(self):
+        greys = ["#e91e63", "#3f51b5", "#009688", "#cddc39", "#ff9800", "#795548", "#00bcd4", "#9c27b0", "#4caf50", "#673ab7", "#2196f3"]
+        base = page(text=[text_group(c, "#f4f1ea", chars=1000 - 80 * i, selector=f"p.g{i}") for i, c in enumerate(greys)])
+        # The open state shows more of the lightest greys, so they rank among the heaviest.
+        state = page(text=[text_group(c, "#f4f1ea", chars=100 + 300 * i, selector=f"p.g{i}") for i, c in enumerate(greys)])
+        found = [f["key"] for f in at.state_findings("menu", base, state, 1440, direction())
+                 if "|colour|" in f["key"] or "|off-token|" in f["key"] or "|colour-vision|" in f["key"]]
+        self.assertEqual(found, [])
+
     def test_page_level_checks_do_not_apply_to_a_state(self):
         base = page()
         state = page(overlays=[{"selector": "div#menu", "share": 0.4, "position": "fixed"}], animated=3,
@@ -146,6 +155,16 @@ class StatesEndToEnd(unittest.TestCase):
         self.assertFalse(rows["away"]["measured"])
         self.assertIn("## States", self.md)
         self.assertIn("- **hover** at 1440 (hover `#menu-toggle`): nothing new measured.", self.md)
+
+    def test_one_name_at_two_widths_keeps_both(self):
+        out = self.root / "two-widths"
+        run(["capture", str(PAGE), "--out", str(out), "--widths", "1440,390", "--settle", "100", "--tabs", "0", "--no-reduced-motion",
+             "--direction", str(DIRECTION), "--state", "1440:menu=click:#menu-toggle", "--state", "390:menu=click:#menu-toggle"])
+        ev = json.loads((out / "evidence.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted((s["name"], s["width"]) for s in ev["states"]), [("menu-1440", 1440), ("menu-390", 390)])
+        keys = {f["key"] for f in ev["findings"]}
+        self.assertIn("state|menu-390|direction|radius|12", keys)
+        self.assertIn("state|menu-1440|direction|radius|12", keys)
 
     def test_programmatic_focus_shows_the_focus_visible_ring(self):
         from playwright.sync_api import sync_playwright

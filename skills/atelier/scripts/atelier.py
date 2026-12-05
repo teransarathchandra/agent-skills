@@ -1223,11 +1223,20 @@ def state_findings(name: str, base: Dict, m: Dict, width: int, direction: Option
     Anything the page already shows is reported once, on the page. The type-size and button-style budgets count the
     page and the state together, so a third button style inside a dialog is the page's third style."""
     before = {f["key"] for f in _state_checks(base, width, direction, scheme)}
+    # Colour findings are capped by weight (the heaviest eight or ten), and a state re-weights them; a colour the page
+    # already renders is the page's, whatever its rank.
+    page_colours = ({g["fg"] for g in base.get("text", [])} | {x["colour"] for x in base.get("fills", [])}
+                    | {x["colour"] for x in base.get("borders", [])})
     # The page's own controls may now sit under the open menu; only targets the state adds are its to answer for.
     page_targets = {t["selector"] for t in base.get("targets", [])}
     out: Dict[str, Dict] = {}
     for f in _state_checks(m, width, direction, scheme):
         if f["check"] == "target-size" and f["where"] in page_targets:
+            continue
+        colour = f["key"].rsplit("|", 1)[-1]
+        if f["key"].startswith(("direction|colour|#", "off-token|#")) and colour in page_colours:
+            continue
+        if f["check"] == "colour-vision" and set(f["key"].split("|")[1:3]) <= page_colours:
             continue
         if f["key"] not in before:
             k = f"state|{name}|{f['key']}"
@@ -1772,7 +1781,8 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             page.mouse.move(0, 0)
             loc = page.locator(selector).first
             st: Dict = {"width": w, "action": action, "selector": selector}
-            states[name] = st
+            # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
+            states[name if sum(n == name for _w, n, _a, _s in args.state) == 1 else f"{name}-{w}"] = st
             try:
                 getattr(loc, action)(timeout=5000)
                 page.wait_for_timeout(450)
@@ -2324,12 +2334,20 @@ def collect_run(review: Path) -> Dict:
                 run["others"] = [d.get("name", "?") for d in data if d is not run["direction"]] if isinstance(data, list) else []
             except ValueError as exc:
                 problems.append(f"directions.json: {exc}")
+    # pass2 and its variants (pass2-dark, captured under another scheme) are one step of the loop: passes are diffed
+    # only against the pass before, and a variant is shown beside its pass.
     run["passes"] = []
     for d in sorted((p for p in review.glob("pass*") if p.is_dir()), key=_pass_order):
-        if (d / "evidence.json").is_file():
-            ev = _read_json(d / "evidence.json", problems)
-            if ev is not None:
-                run["passes"].append({"name": d.name, "dir": d, "ev": ev})
+        if not (d / "evidence.json").is_file() or not re.match(r"pass\d+", d.name):
+            continue
+        ev = _read_json(d / "evidence.json", problems)
+        if ev is None:
+            continue
+        number = _pass_order(d)[0]
+        if run["passes"] and run["passes"][-1]["number"] == number:
+            run["passes"][-1]["variants"].append({"name": d.name, "dir": d, "ev": ev})
+        else:
+            run["passes"].append({"name": d.name, "number": number, "dir": d, "ev": ev, "variants": []})
     run["surveys"] = []
     for d in sorted(p for p in review.glob("survey*") if p.is_dir()):
         if (d / "survey.json").is_file():
@@ -2347,9 +2365,12 @@ def collect_run(review: Path) -> Dict:
     return run
 
 
-def _rel(path, base: Path) -> Optional[str]:
-    """A link from the dossier to a file of the run, or None when the file is gone."""
+def _rel(path, base: Path, folder: Optional[Path] = None) -> Optional[str]:
+    """A link from the dossier to a file of the run, or None when the file is gone. Evidence records capture paths as they
+    were given (often relative to wherever capture ran), so a path that does not resolve is looked for in `folder`."""
     p = Path(path)
+    if not p.is_file() and folder is not None and (folder / p.name).is_file():
+        p = folder / p.name
     if not p.is_file():
         return None
     return urllib.parse.quote(os.path.relpath(p.resolve(), base.resolve()).replace(os.sep, "/"))
@@ -2437,7 +2458,7 @@ def render_dossier(run: Dict, out: Path) -> str:
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file: data:\">",
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
         f"<title>Atelier run: {e(target or run['review'])}</title><style>{DOSSIER_CSS}</style></head><body><main>",
-        f"<h1>Atelier run{': ' + e(run['direction']['name']) if run['direction'] else ''}</h1>",
+        f"<h1>Atelier run{': ' + e(run['direction'].get('name', '')) if run['direction'] and run['direction'].get('name') else ''}</h1>",
         f"<p class=\"meta\">{e(target) if target else 'No captured pass.'}"
         + (f" &middot; {e(passes[0]['ev'].get('captured_at', ''))} to {e(last['ev'].get('captured_at', ''))}" if last else "")
         + f" &middot; written {e(_dt.datetime.now().replace(microsecond=0).isoformat())} from <code>{e(run['review'])}</code></p>",
@@ -2512,6 +2533,13 @@ def render_dossier(run: Dict, out: Path) -> str:
             ev_cell = '<a href="' + link + '">evidence.md</a>' if link else "missing"
             parts.append(f"<tr><td>{e(p['name'])}</td><td>{e(p['ev'].get('captured_at', ''))}</td><td>{m}</td><td>{u}</td>"
                          f"<td>{'-' if off is None else off}</td><td>{e(change) or '-'}</td><td>{ev_cell}</td></tr>")
+            for v in p["variants"]:
+                vm, vu, voff = _counts(v["ev"])
+                vlink = _rel(v["dir"] / "evidence.md", base)
+                vcell = '<a href="' + vlink + '">evidence.md</a>' if vlink else "missing"
+                scheme = f", {v['ev']['scheme']} scheme" if v["ev"].get("scheme") else ""
+                parts.append(f"<tr><td>&nbsp;&nbsp;{e(v['name'])}</td><td>{e(v['ev'].get('captured_at', ''))}</td><td>{vm}</td><td>{vu}</td>"
+                             f"<td>{'-' if voff is None else voff}</td><td>variant of {e(p['name'])}{e(scheme)}</td><td>{vcell}</td></tr>")
             prev = p
         parts.append("</table>")
         if len(passes) >= 2:
@@ -2529,6 +2557,11 @@ def render_dossier(run: Dict, out: Path) -> str:
                                    for f in open_m) + "</table>")
         else:
             parts.append("<p class=\"ok\">No measured finding is open.</p>")
+        for v in last["variants"]:
+            vm = [f for f in v["ev"].get("findings", []) if f["confidence"] == "measured"]
+            parts.append(f"<h3>Also open in {e(v['name'])}</h3>" + ("<table><tr><th>Check</th><th>Finding</th><th>Where</th></tr>"
+                         + "".join(f"<tr><td>{e(f['check'])}</td><td>{e(f['what'])}</td><td><code>{e(f.get('where', ''))}</code></td></tr>" for f in vm)
+                         + "</table>" if vm else "<p class=\"ok\">No measured finding is open.</p>"))
         if open_u:
             parts.append(f"<p class=\"note\">{len(open_u)} uncertain finding(s), to confirm in the captures: "
                          + e("; ".join(f"{f['check']}: {f['what']}" for f in open_u[:12])) + ("…" if len(open_u) > 12 else "") + "</p>")
@@ -2566,7 +2599,7 @@ def render_dossier(run: Dict, out: Path) -> str:
         parts.append("<h2>References</h2><div class=\"shots\">")
         for r in run["references"]:
             shot = next((v for k, v in (r["ev"].get("captures") or {}).items() if "full page" in k), None)
-            link = _rel(shot, base) if shot else None
+            link = _rel(shot, base, r["dir"]) if shot else None
             parts.append("<figure>" + (f"<a href=\"{link}\"><img src=\"{link}\" alt=\"\" loading=\"lazy\"></a>" if link else "<p>capture missing</p>")
                          + f"<figcaption>{e(r['name'])}: {e(r['ev'].get('target', ''))}</figcaption></figure>")
         parts.append("</div>")
@@ -2574,7 +2607,7 @@ def render_dossier(run: Dict, out: Path) -> str:
     if last:
         parts.append(f"<h2>Captures of {e(last['name'])}</h2><div class=\"shots\">")
         for k, v in (last["ev"].get("captures") or {}).items():
-            link = _rel(v, base)
+            link = _rel(v, base, last["dir"])
             parts.append("<figure>" + (f"<a href=\"{link}\"><img src=\"{link}\" alt=\"\" loading=\"lazy\"></a>" if link else "<p>capture missing</p>")
                          + f"<figcaption>{e(k)}</figcaption></figure>")
         for sheet in run["sheets"]:
