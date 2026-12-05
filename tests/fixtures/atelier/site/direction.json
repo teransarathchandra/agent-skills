@@ -1,0 +1,14 @@
+{
+  "name": "Harbour notice board",
+  "display": "Georgia",
+  "body": "Verdana",
+  "ground": "#f4f1ea",
+  "ink": "#1d1f1c",
+  "accent": "#b4441c",
+  "on_accent": "#ffffff",
+  "colours": {"rule": "--rule"},
+  "type_sizes_max": 3,
+  "controls_max": 2,
+  "radii": [0, 4],
+  "schemes": {"dark": {"ground": "#15171a", "ink": "#e8e4da", "accent": "#e07a4f", "on_accent": "#15171a"}}
+}

@@ -271,6 +271,9 @@
       try { walk(document.styleSheets[s].cssRules); } catch (e) { unreadable++; }
     }
     var root = getComputedStyle(document.documentElement);
+    // Chromium lists custom properties in a computed style, which catches tokens from stylesheets the page may not read
+    // (cross-origin CSS, file:// pages). Other engines simply list none.
+    for (var p = 0; p < root.length; p++) if (root[p].indexOf("--") === 0) names.add(root[p]);
     var colours = {};
     names.forEach(function (n) {
       var v = root.getPropertyValue(n).trim();

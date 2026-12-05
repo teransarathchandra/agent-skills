@@ -5,6 +5,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- `atelier` 0.4.0, the product, not the page. Design and research: `docs/superpowers/specs/2026-12-05-atelier-survey-and-schemes.md`; tests: `tests/test_atelier_survey.py`, with a small linked fixture site, two dark-theme pages and a signed-in test server on 127.0.0.1.
+  - `survey` captures several routes of one product in one browser (`--routes`, opt-in `--discover`, `--max-routes`) and writes `survey.md` beside each route's own evidence.md. It covers:
+    - the direction's type-size budget and the new button-style budget (`controls_max`), checked on the union of routes;
+    - findings seen on several routes, grouped as "seen on N routes", never claimed as one shared component;
+    - an inventory of sizes, faces, radii and button styles with the routes each appears on, where one-offs are inventory, not findings;
+    - routes that redirect to one page, such as a sign-in, measured once and reported;
+    - routes that answer an HTTP error.
+
+    Discovery follows only same-site page links, by path only, and never ones that look like actions (`logout`, `delete`, `cancel`, `disable`, `checkout`, …). It is refused while signed in, where signed-in routes are named instead. Route folders cannot leave `--out`, and only folders the run made are ever removed. Survey docs: `references/survey.md`.
+  - Colour schemes in the contract: `schemes` declares a dark theme's colours (role colours and `colours` only; faces, budgets and stances are shared). `capture --scheme dark` and each scheme in a survey are checked against those colours. When the dark theme did not render, the run reports it in one finding instead of listing every light colour as off-palette.
+  - Dark themes switched by a class or a stored setting: `--dark-class`, `--dark-storage` and `--dark-script` run before the page's scripts, under the dark scheme only.
+  - Signed-in pages: `--storage-state` (capture and survey) uses a saved Playwright session. It is read in place, never copied, and recorded only as "signed in with --storage-state". A redirected capture says where it landed (scheme, host and path only).
+  - `controls_max` is also checked per page, with each button style described (fill, text, corners, border, size, weight, height).
+
 - `atelier` 0.3.0, the direction as a contract. Atelier now measures the design decisions, not only hygiene. Design and research: `docs/superpowers/specs/2026-12-05-atelier-direction-contract.md`; tests: `tests/test_atelier_direction.py`, with conforming and drifting fixture pages.
   - The picked entry of `review/directions.json` (the file the board already renders) is a **direction contract**: faces, role and extra colours (hex or `:root` custom property names), accent budget, type-size budget, spacing base, corner radii, shadow and motion stance, and patterns to avoid or embrace (`references/contract.md`). Unknown keys and bad values stop the run, so a typo cannot switch a check off.
   - `capture` and `report --direction` check the render against it: a "Direction conformance" table (declared, rendered, result) and `direction` findings. They cover a face that never loaded and shows a fallback, an undeclared face, a colour that is neither declared nor a mix of two declared colours, the accent over budget, extra type sizes, gaps off the spacing base, unlisted radii, shadows or animation against the stance, and avoided patterns. Embraced patterns are struck from the pattern questions automatically.
@@ -22,6 +36,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - `scripts/measure.js` works with any browser tool that runs JavaScript; `atelier.py report` turns its output into the same evidence.md.
   - `contrast` checks planned token pairs before anything is built.
   - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped; `capture` keeps the state's latest-capture line current.
+
+### Fixed
+- `atelier`: custom properties are now read from the computed style as well, so pages whose CSS the browser will not expose (cross-origin stylesheets, `file://` pages) get token adherence and contract token checks instead of skipping them.
 
 ## [0.8.0] - 2026-12-05
 

@@ -22,7 +22,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 ## What happens
 
 1. **Inspect** the product, code, assets, PRODUCT.md and DESIGN.md.
-2. **Direction**: a brief with concept, references (as principles, each reference site captured and measured), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks) and wait for your pick. Unattended runs pick and explain. The picked direction's stances become a **direction contract** in `review/directions.json`: faces, palette, accent budget, type sizes, spacing base, corner radii, shadow and motion stance, and the patterns it avoids or embraces.
+2. **Direction**: a brief with concept, references (as principles, each reference site captured and measured), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks) and wait for your pick. Unattended runs pick and explain. The picked direction's stances become a **direction contract** in `review/directions.json`: faces, palette, accent budget, type sizes, spacing base, corner radii, button styles, shadow and motion stance, the patterns it avoids or embraces, and the colours of a dark theme.
 3. **System**: tokens and type, colour, grid, components and motion in the project's own mechanism.
 4. **Compose** the page structure from content and task.
 5. **Implement** in the existing framework, with no invented proof.
@@ -42,6 +42,8 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `capture … --direction review/directions.json` | The page checked against the picked direction contract: a conformance table (declared, rendered, result) and a finding for each aspect the build left |
 | `capture … --references review/references/*/evidence.json` | The build's anatomy (type sizes, colours, accent share, density, button styles, radii, gaps, line length) beside each reference site's, measured with the same tool |
 | `capture … --vision` | First-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia |
+| `capture … --scheme dark [--dark-class dark]` | The page in its dark theme, checked against the contract's dark colours; class- and storage-switched themes included |
+| `survey <url> --routes /pricing /settings [--discover]` | Several routes of one product: type-size and button-style budgets across routes, findings seen on many routes, an inventory of one-offs, sign-in walls (`--storage-state` to survey signed in) |
 | `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |
 | `vision ok=#30a46c danger=#e5484d …` | Planned status or chart colours that merge under simulated colour-vision deficiency |
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
@@ -63,6 +65,7 @@ The ledger is off until you start it (`ledger add --init`, or say yes when Ateli
 | `references/stack.md` | Platform features, frameworks, headless/component libraries, install policy, default-theme tells |
 | `references/patterns.md` | Before building and during critique: familiar patterns, in context |
 | `references/contract.md` | Writing the direction contract and reading its checks |
+| `references/survey.md` | Surveying several routes, themes and signed-in pages |
 | `references/critique.md` | Capture protocol, reviewer brief, rubric, pass loop |
 | `references/evidence.md` | The tools: capture and measurement, what each check means and its limits, board, sheets, ledger, resuming |
 | `scripts/atelier.py`, `scripts/measure.js` | Capture, measurement, board, sheets, ledger |

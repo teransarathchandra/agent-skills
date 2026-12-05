@@ -21,7 +21,7 @@ If no browser tool works, say so in the report: "Visual review not done: screens
 
 Spawn a fresh, read-only subagent with no access to the build conversation. Use the `atelier-reviewer` agent type when it is available (`teran-skills:atelier-reviewer` when installed as a plugin). Its tools are limited to Read, Glob and Grep, so "edit nothing" is enforced, not just requested. Without it (for example a hand-copied skill), use a general-purpose subagent and give it the instructions below. Do not use a search agent that returns short summaries, such as `Explore`: the rubric answers would be cut. Give it:
 
-- the capture file paths, and the pass's `evidence.md`;
+- the capture file paths, and the pass's `evidence.md` (for the final verification review, also the latest `survey.md` when one was run);
 - a sheet of the build beside each reference capture (evidence.md, "Comparison sheets");
 - the Direction Brief (concept, references, personality and avoid list, signature, rationale) and the path of `review/directions.json`;
 - the paths of this file, [patterns.md](patterns.md) and [evidence.md](evidence.md);

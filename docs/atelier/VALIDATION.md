@@ -164,6 +164,26 @@ The direction board, with a deliberately failing third palette:
 - Whether the benchmark notes improve the reviewer's comparative findings; that needs paired runs with and without `--references`.
 - Faces served from a cross-origin stylesheet that hides its `@font-face` rules: they are expected to appear in `document.fonts`, but this was not tested.
 
+## 0.4.0: survey, colour schemes, signed-in pages
+
+| Check | Result |
+|---|---|
+| Fixture site (`tests/fixtures/atelier/site/`) surveyed with `--discover --direction` | Discovered exactly index, pricing and the guide. Skipped sign-out, `?delete=1`, a PDF, an external link, a page outside the folder and a fragment. Every route passes the contract on its own (0 direction findings, tokens read from a `file://` stylesheet), and the survey finds 4 type sizes (budget 3) and 3 button styles (budget 2) across routes. The low-contrast footnote is one row seen on 3 routes; 13px and 20px are listed as one-offs |
+| Same site with the direction's dark scheme, which the site lacks | One finding: the dark theme did not render on any of the routes. No palette findings, and no duplicated budgets |
+| Dark theme by media query, `--dark-class dark`, `--dark-storage theme=dark` (fixtures) | All three render the dark ground and pass the dark palette; the class page without a hook gives the single "did not render" finding |
+| Signed-in test server (127.0.0.1): no session | Routes redirected to `/login?return_to=…` measured once and reported as a wall |
+| Same server with `--storage-state` | Named routes all measured; `--discover` refused while signed in; the session token and the state file's path appear in no written file; a 404 route is flagged. Signed-out discovery on the same server never requested `/logout` although the home page links to it |
+| Real site: nextjs.org, 4 routes, light and dark | Both themes rendered through `prefers-color-scheme` (grounds #fafafa and #000000). next/font's Geist faces were read. Across the routes: 12 type sizes, 19 button styles, and the same placeholder-contrast and overlay findings on all 4 routes. 37 s for 8 captures |
+| Real site: GitHub signed-in routes, no session | 2 of 3 routes landed on `/login` (different `return_to` queries) and were measured once; `/settings/billing` answered 404 and was flagged |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.4.0)
+
+- A survey of a real signed-in product with `--storage-state`. It was tested only against the local test server.
+- Class-switched dark themes on a real site. nextjs.org follows `prefers-color-scheme`, so the hooks were tested only on fixtures.
+- Single-page apps that change routes without a page load. Each route is loaded directly by URL, which works for server-rendered and most client-routed apps, but not for state that lives only in memory.
+- Whether survey findings change what the reviewer reports; that needs paired runs.
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.
