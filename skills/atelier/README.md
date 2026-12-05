@@ -6,7 +6,7 @@ This README is for people. Claude reads `SKILL.md` and loads `references/` as ne
 
 ## Install
 
-Install the `teran-skills` plugin from this repository (see the [main README](../../README.md#install-only-the-skills)); the command is then `/teran-skills:atelier`. Or copy this folder to `~/.claude/skills/atelier/` (all projects) or `<project>/.claude/skills/atelier/` (one project) and use `/atelier`. The skill installs nothing itself; restart Claude Code if the command does not appear.
+Install the `teran-skills` plugin from this repository (see the [main README](../../README.md#install-only-the-skills)); the command is then `/teran-skills:atelier`. Or copy this folder to `~/.claude/skills/atelier/` (all projects) or `<project>/.claude/skills/atelier/` (one project) and use `/atelier`. For the read-only critique reviewer, also copy [`agents/atelier-reviewer.md`](../../agents/atelier-reviewer.md) to `~/.claude/agents/` (or `<project>/.claude/agents/`). Without it, the critique uses a general-purpose subagent told to edit nothing. The skill installs nothing itself; restart Claude Code if the command does not appear.
 
 ## Use
 
@@ -27,8 +27,8 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 4. **Compose** the page structure from content and task.
 5. **Implement** in the existing framework, with no invented proof.
 6. **Render** at 1440, 1024 and 390 via `/browse`, `playwright-cli` or Python Playwright.
-7. **Critique**: a fresh read-only reviewer subagent, at least two fix passes, then a verification review.
-8. **Record** a `## Atelier direction` section in DESIGN.md and report what was verified.
+7. **Critique**: a fresh read-only reviewer subagent, at least two fix passes, then a verification review. The plugin ships an `atelier-reviewer` agent limited to Read, Glob and Grep; a hand-copied skill falls back to a general-purpose subagent told to edit nothing.
+8. **Record** a `## Atelier direction` section in DESIGN.md (or in a `DESIGN.atelier.md` side file when DESIGN.md forbids edits) and report what was verified.
 
 ## Files
 
