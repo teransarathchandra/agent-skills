@@ -814,7 +814,10 @@ def cmd_capture(args) -> int:
             for sw, name, action, selector in args.state:
                 if sw != w:
                     continue
-                page.evaluate("scrollTo(0, 0)")
+                # Each state starts from a fresh load, so no earlier click, hover or focus leaks into it.
+                page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+                _settle(page, min(args.settle, 600))
+                page.mouse.move(0, 0)
                 loc = page.locator(selector).first
                 try:
                     getattr(loc, action)(timeout=5000)
@@ -824,7 +827,6 @@ def cmd_capture(args) -> int:
                     captures[f"{w} {name}"] = str(sshot)
                 except Exception as exc:  # noqa: BLE001
                     console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
-                page.keyboard.press("Escape")
             if args.pseudo_locale and w in (max(widths), min(widths)):
                 page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
                 _settle(page, args.settle)

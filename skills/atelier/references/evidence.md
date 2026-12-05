@@ -26,9 +26,9 @@ python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 
   [--pseudo-locale] [--compare review/pass0/evidence.json]
 ```
 
-For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each `--state` (click, hover or focus a selector at a width), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
+For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each `--state` (click, hover or focus a selector at a width, each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
 
-- `--pseudo-locale` recaptures the widest and narrowest widths with every visible string accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
+- `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - A dev server must already be running; the tool does not start one.
 

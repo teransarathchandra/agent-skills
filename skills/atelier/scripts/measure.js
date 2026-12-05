@@ -602,19 +602,33 @@
   var FILLER = ["ļöŕéḿ", "îþšûḿ", "ðöļöŕ", "šîţ", "åḿéţ", "çöñšé", "ţéţûŕ"];
 
   /** Pseudo-localise visible text in place: accented, and about 40% longer (more for short labels). */
+  function pseudo(t, seed) {
+    var grow = Math.max(3, Math.round(t.trim().length * (t.trim().length <= 20 ? 0.6 : 0.35)));
+    var extra = "", k = 0;
+    while (extra.length < grow) extra += " " + FILLER[(k++ + seed) % FILLER.length];
+    return t.replace(/[A-Za-z]/g, function (ch) { return ACCENTS[ch] || ch; }).replace(/(\s*)$/, extra + "$1");
+  }
+
   function atelierPseudoLocalize() {
     var changed = 0;
     textElements().forEach(function (el) {
       if (!visible(el) || ariaHidden(el)) return;
       for (var c = el.firstChild; c; c = c.nextSibling) {
         if (c.nodeType !== 3 || !/\S/.test(c.nodeValue)) continue;
-        var t = c.nodeValue;
-        var grow = Math.max(3, Math.round(t.trim().length * (t.trim().length <= 20 ? 0.6 : 0.35)));
-        var extra = "", k = 0;
-        while (extra.length < grow) extra += " " + FILLER[(k++ + changed) % FILLER.length];
-        c.nodeValue = t.replace(/[A-Za-z]/g, function (ch) { return ACCENTS[ch] || ch; }).replace(/(\s*)$/, extra + "$1");
-        changed++;
+        c.nodeValue = pseudo(c.nodeValue, changed++);
       }
+    });
+    // Visible strings that live in attributes: placeholders and button-like input values.
+    document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(function (el) {
+      if (!visible(el) || !/\S/.test(el.placeholder)) return;
+      el.setAttribute("placeholder", pseudo(el.placeholder, changed++));
+    });
+    document.querySelectorAll('input[type="submit"], input[type="button"], input[type="reset"]').forEach(function (el) {
+      if (!visible(el)) return;
+      var type = el.getAttribute("type").toLowerCase();
+      var v = el.getAttribute("value") || (type === "reset" ? "Reset" : type === "submit" ? "Submit" : "");
+      if (!/\S/.test(v)) return;
+      el.value = pseudo(v, changed++);
     });
     return changed;
   }

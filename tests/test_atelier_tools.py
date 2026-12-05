@@ -3,6 +3,7 @@
 Pure functions run everywhere. The browser tests run the real capture on fixture pages with planted
 defects (and a clean control that must produce nothing) and skip when Playwright or Chromium is missing.
 """
+import base64
 import contextlib
 import importlib.util
 import io
@@ -357,6 +358,46 @@ class CaptureEndToEnd(unittest.TestCase):
         self.assertTrue(faded, "a parent's opacity over an opaque card must lower its contrast")
         self.assertTrue(shell["fingerprint"]["dark"], "a full-page #app wrapper is the ground, not the white body")
         self.assertEqual(shell["fingerprint"]["ground"], "#11161c")
+
+    def test_pseudo_locale_reaches_attribute_text(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page()
+            page.set_content('<input placeholder="Search"><input type="submit"><input type="button" value="Go">')
+            page.evaluate((ROOT / "skills" / "atelier" / "scripts" / "measure.js").read_text(encoding="utf-8"))
+            page.evaluate("atelierPseudoLocalize()")
+            placeholder, submit, button = page.evaluate(
+                "[...document.querySelectorAll('input')].map(i => i.placeholder || i.value)")
+            browser.close()
+        self.assertTrue(placeholder.startswith("Šéåŕçĥ") and len(placeholder) > len("Search"))
+        self.assertTrue(submit.startswith("Šûƀmîţ") and len(submit) > len("Submit"))
+        self.assertTrue(button.startswith("Gö") and len(button) > 2)
+
+    def test_states_start_from_a_fresh_page(self):
+        page = Path(self.tmp.name) / "states.html"
+        page.write_text('<!DOCTYPE html><html lang="en"><body style="margin:0"><h1>States</h1>'
+                        '<button id="paint" onclick="document.body.style.background=\'#ff0000\'">Paint</button>'
+                        '<a id="other" href="#x">Other</a></body></html>', encoding="utf-8")
+        out = Path(self.tmp.name) / "states"
+        with contextlib.redirect_stdout(io.StringIO()):
+            at.main(["capture", str(page), "--out", str(out), "--widths", "800", "--settle", "50", "--tabs", "2",
+                     "--no-reduced-motion", "--state", "800:a=click:#paint", "--state", "800:b=focus:#other"])
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            view = browser.new_page()
+            corner = []
+            for name in ("800-a.png", "800-b.png"):
+                data = base64.b64encode((out / name).read_bytes()).decode("ascii")
+                view.set_content(f'<canvas id="c"></canvas><img id="i" src="data:image/png;base64,{data}">')
+                view.wait_for_function("document.getElementById('i').complete")
+                corner.append(view.evaluate("""() => { const i = document.getElementById('i'), c = document.getElementById('c');
+                    c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+                    return Array.from(x.getImageData(c.width - 5, c.height - 5, 1, 1).data.slice(0, 3)); }"""))
+            browser.close()
+        self.assertEqual(corner[0], [255, 0, 0], "state a painted the page red")
+        self.assertEqual(corner[1], [255, 255, 255], "state b must not inherit state a's click")
 
     def test_captures_exist_and_focus_probe_stops_at_wrap(self):
         out = self.ev["defects_dir"]
