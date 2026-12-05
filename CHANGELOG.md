@@ -13,7 +13,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - `sheet` puts the build beside its references, or one pass beside the next, in one image for the reviewer.
   - `ledger` is an opt-in, local record of palettes and faces across projects. It flags when a new direction repeats an earlier project, which validation caught twice. `ATELIER_LEDGER=off` disables it.
   - `scripts/measure.js` works with any browser tool that runs JavaScript; `atelier.py report` turns its output into the same evidence.md.
-  - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped.
+  - `contrast` checks planned token pairs before anything is built.
+  - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped; `capture` keeps the state's latest-capture line current.
 
 ## [0.8.0] - 2026-12-05
 

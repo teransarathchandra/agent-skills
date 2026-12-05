@@ -10,6 +10,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Reading evidence.md
 - What each check means, and its limits
 - Pattern questions
+- Planned colours
 - Direction board
 - Comparison sheets
 - Cross-project ledger
@@ -63,6 +64,10 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 
 The last section of evidence.md names entries from [patterns.md](patterns.md) that the page shows, with the measured evidence: large gradients, a violet or electric-blue accent, warm paper with an earthy accent, tracked uppercase labels, only default faces, a centred hero with no product or image, rows of equal cards, nested rounded cards, backdrop blur, coloured glows, many CSS animations. Each is a question: strike it when the brief chose it, otherwise it is a finding. Never change a design only to make a question disappear.
 
+## Planned colours
+
+Check token pairs while choosing them, before building: `python <skill>/scripts/atelier.py contrast "#141714" "#ff7a29" "#6b726b" "#ffffff"` prints each pair's ratio and whether it passes for text (4.5:1) or only for large text and UI (3:1). Do not write a contrast script of your own.
+
 ## Direction board
 
 When a person will pick among three directions, render them before asking:
@@ -99,7 +104,7 @@ When refining a page whose direction is recorded, capture it before changing any
 
 ## Resuming a run
 
-Long runs get interrupted. Keep `review/STATE.md` current at the end of each step:
+Long runs get interrupted. Keep `review/STATE.md` current at the end of each step (`capture` updates its "Latest capture" line itself, but the step and "Next" are yours to write):
 
 ```markdown
 Step: 7 (critique), pass 2 of 2, review received, fixes not started

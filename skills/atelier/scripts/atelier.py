@@ -8,6 +8,7 @@ Python 3.9+, standard library only. Playwright is needed only for commands that 
     python scripts/atelier.py report <measure-1440.json> [...] --out review/pass1   # JSON saved by another browser tool
     python scripts/atelier.py ledger check --project NAME (--evidence FILE | --ground HEX --ink HEX [--accent HEX] [--display F] [--body F])
     python scripts/atelier.py ledger add --project NAME --evidence FILE [--init]
+    python scripts/atelier.py contrast "#141714" "#ff7a29" ["#6b726b" "#ffffff" ...]
     python scripts/atelier.py board directions.json --out review/directions
     python scripts/atelier.py sheet a.png b.png --labels "Build,Reference" --out review/compare.png [--crop 900]
 
@@ -24,6 +25,7 @@ import math
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -76,7 +78,8 @@ def relative_luminance(rgb: Sequence[int]) -> float:
 
 def contrast_ratio(a: Sequence[int], b: Sequence[int]) -> float:
     la, lb = relative_luminance(a), relative_luminance(b)
-    return round((max(la, lb) + 0.05) / (min(la, lb) + 0.05), 2)
+    # Truncated, never rounded up: 4.496 must not pass as 4.5.
+    return math.floor((max(la, lb) + 0.05) / (min(la, lb) + 0.05) * 100) / 100
 
 
 def rgb_to_oklab(rgb: Sequence[int]) -> Tuple[float, float, float]:
@@ -625,9 +628,13 @@ def _font_stack(name: Optional[str], generic: str) -> str:
 def board_html(directions: List[Dict], webfonts: bool = True) -> str:
     families = sorted({f for d in directions for f in (d.get("display"), d.get("body")) if f and f.lower() not in SYSTEM_FONTS})
     link = ""
-    if webfonts and families:
-        query = "&".join("family=" + f.replace(" ", "+") + ":wght@400;700" for f in families)
-        link = f'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?{html.escape(query)}&display=block">'
+    if webfonts:
+        # One request per family, so a face without a 700 weight cannot fail the others; a weightless
+        # request after it still loads the regular when the bold request is refused.
+        for f in families:
+            name = f.replace(" ", "+")
+            for query in (f"family={name}:wght@400;700", f"family={name}"):
+                link += f'<link rel="stylesheet" href="https://fonts.googleapis.com/css2?{html.escape(query)}&display=block">'
     cols = []
     for i, d in enumerate(directions):
         checks = direction_checks(d)
@@ -724,7 +731,26 @@ def parse_state(spec: str) -> Tuple[int, str, str, str]:
     return int(m.group(1)), m.group(2), m.group(3) or "click", m.group(4)
 
 
+def _measure(page, script: str, call: str = "atelierMeasure()"):
+    """Inject measure.js and run it; works on SVG documents and survives one late navigation."""
+    for attempt in (1, 2):
+        try:
+            page.evaluate(script)
+            return page.evaluate(call)
+        except Exception:  # noqa: BLE001 - "Execution context was destroyed" after a redirect
+            if attempt == 2:
+                raise
+            page.wait_for_load_state("load")
+            page.wait_for_timeout(500)
+
+
+def _check_compare(path: Optional[str]) -> None:
+    if path and not Path(path).is_file():
+        sys.exit(f"--compare: no such file: {path}")
+
+
 def cmd_capture(args) -> int:
+    _check_compare(args.compare)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     url = _url(args.target)
@@ -742,17 +768,20 @@ def cmd_capture(args) -> int:
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)
             _settle(page, args.settle)
             shot = out / f"{w}.png"
-            page.screenshot(path=str(shot), full_page=True)
+            try:
+                page.screenshot(path=str(shot), full_page=True, timeout=20000)
+            except Exception:  # noqa: BLE001 - e.g. standalone SVG documents
+                page.screenshot(path=str(shot), timeout=20000)
+                console.append(f"capture at {w}: full-page screenshot failed; {shot.name} is the viewport only")
             captures[f"{w} full page"] = str(shot)
             if w <= 480:
                 vshot = out / f"{w}-viewport.png"
                 page.screenshot(path=str(vshot))
                 captures[f"{w} viewport"] = str(vshot)
-            page.add_script_tag(content=script)
-            viewports[w] = page.evaluate("atelierMeasure()")
+            viewports[w] = _measure(page, script)
             if w == max(widths):
                 page.mouse.move(0, 0)
-                page.evaluate("atelierFocusSnapshot()")
+                _measure(page, script, "atelierFocusSnapshot()")
                 seen_idx = set()
                 for _ in range(args.tabs):
                     page.keyboard.press("Tab")
@@ -779,10 +808,9 @@ def cmd_capture(args) -> int:
                     console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
                 page.keyboard.press("Escape")
             if args.pseudo_locale and w in (max(widths), min(widths)):
-                page.reload(wait_until="load")
+                page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
                 _settle(page, args.settle)
-                page.add_script_tag(content=script)
-                page.evaluate("atelierPseudoLocalize()")
+                _measure(page, script, "atelierPseudoLocalize()")
                 page.wait_for_timeout(200)
                 pshot = out / f"{w}-pseudo-locale.png"
                 page.screenshot(path=str(pshot), full_page=True)
@@ -815,6 +843,7 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
         diff = diff_evidence(json.loads(Path(compare).read_text(encoding="utf-8")), ev)
     (out / "evidence.json").write_text(json.dumps(ev, indent=1), encoding="utf-8")
     (out / "evidence.md").write_text(render_markdown(ev, diff, compare or ""), encoding="utf-8")
+    update_state(out, out / "evidence.md")
     measured = sum(f["confidence"] == "measured" for f in ev["findings"])
     print(f"{out / 'evidence.md'}: {measured} measured, {len(ev['findings']) - measured} uncertain finding(s), "
           f"{len(ev['questions'])} pattern question(s), {len(ev['captures'])} capture(s).")
@@ -822,6 +851,7 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
 
 
 def cmd_report(args) -> int:
+    _check_compare(args.compare)
     viewports = {}
     for f in args.measurements:
         data = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -829,6 +859,40 @@ def cmd_report(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     return _write_evidence(build_evidence(args.target or "page", viewports), out, args.compare)
+
+
+def contrast_pairs(values: Sequence[str]) -> List[Dict]:
+    """FG BG [FG BG ...] -> ratio and the thresholds it meets (4.5 text, 3 large text and UI)."""
+    if not values or len(values) % 2:
+        raise ValueError("give colours in pairs: FG BG [FG BG ...]")
+    out = []
+    for fg, bg in zip(values[::2], values[1::2]):
+        r = contrast_ratio(hex_to_rgb(fg), hex_to_rgb(bg))
+        out.append({"fg": fg, "bg": bg, "ratio": r, "text": r >= 4.5, "large_or_ui": r >= 3})
+    return out
+
+
+def cmd_contrast(args) -> int:
+    try:
+        rows = contrast_pairs(args.colours)
+    except ValueError as exc:
+        sys.exit(str(exc))
+    for r in rows:
+        verdict = "passes for text" if r["text"] else ("large text and UI only" if r["large_or_ui"] else "fails")
+        print(f"{r['fg']} on {r['bg']}: {r['ratio']}:1, {verdict}")
+    return 0
+
+
+def update_state(out: Path, evidence_md: Path) -> bool:
+    """Keep review/STATE.md's 'Latest capture' line current when a run keeps one."""
+    for state in (out.parent / "STATE.md", out / "STATE.md"):
+        if state.is_file():
+            line = f"Latest capture: {evidence_md} ({_dt.datetime.now().replace(microsecond=0).isoformat()})"
+            text = state.read_text(encoding="utf-8")
+            new, n = re.subn(r"^Latest capture:.*$", line, text, flags=re.M)
+            state.write_text(new if n else text.rstrip("\n") + "\n" + line + "\n", encoding="utf-8")
+            return True
+    return False
 
 
 def cmd_ledger(args) -> int:
@@ -887,7 +951,13 @@ def cmd_board(args) -> int:
             const out = [];
             document.querySelectorAll('.fonts').forEach(el => {
                 const gone = [el.dataset.display, el.dataset.body].filter(f => f && !loaded.has(f));
-                if (gone.length) { el.insertAdjacentHTML('beforeend', '<br><span class="missing">Not loaded, shown in a fallback: ' + [...new Set(gone)].join(', ') + '</span>'); out.push(...gone); }
+                if (gone.length) {
+                    const note = document.createElement('span');
+                    note.className = 'missing';
+                    note.textContent = 'Not loaded, shown in a fallback: ' + [...new Set(gone)].join(', ');
+                    el.append(document.createElement('br'), note);
+                    out.push(...gone);
+                }
             });
             return [...new Set(out)];
         }""")
@@ -913,16 +983,18 @@ def cmd_sheet(args) -> int:
     if len(labels) != len(images):
         sys.exit("give one label per image")
     out = Path(args.out)
+    if out.suffix.lower() not in (".png", ".jpg", ".jpeg"):
+        sys.exit("--out must end in .png or .jpg")
     out.parent.mkdir(parents=True, exist_ok=True)
-    page_path = out.with_suffix(".html")
-    page_path.write_text(sheet_html(images, labels, args.crop), encoding="utf-8")
-    with _playwright()() as p:
-        browser = p.chromium.launch()
-        page = browser.new_page(viewport={"width": max(900, 640 * len(images)), "height": 200})
-        page.goto(page_path.resolve().as_uri(), wait_until="load")
-        page.screenshot(path=str(out), full_page=True)
-        browser.close()
-    page_path.unlink()
+    with tempfile.TemporaryDirectory() as tmp:
+        page_path = Path(tmp) / "sheet.html"
+        page_path.write_text(sheet_html(images, labels, args.crop), encoding="utf-8")
+        with _playwright()() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": max(900, 640 * len(images)), "height": 200})
+            page.goto(page_path.resolve().as_uri(), wait_until="load")
+            page.screenshot(path=str(out), full_page=True)
+            browser.close()
     print(f"Sheet: {out}")
     return 0
 
@@ -962,6 +1034,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     lg.add_argument("--body")
     lg.add_argument("--init", action="store_true", help="create the ledger if it does not exist")
     lg.set_defaults(func=cmd_ledger)
+
+    k = sub.add_parser("contrast", help="ratios for planned colour pairs, before anything is built")
+    k.add_argument("colours", nargs="+", help="FG BG [FG BG ...] as hex")
+    k.set_defaults(func=cmd_contrast)
 
     b = sub.add_parser("board", help="render the three directions as specimens with contrast pre-checks")
     b.add_argument("directions", help="JSON list of {name, concept, display, body, ground, ink, muted, accent, sketch}")

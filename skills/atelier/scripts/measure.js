@@ -12,7 +12,7 @@
 (function () {
   "use strict";
 
-  var canvas = document.createElement("canvas");
+  var canvas = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas");
   canvas.width = canvas.height = 1;
   var ctx = canvas.getContext("2d", { willReadFrequently: true });
   var colourCache = Object.create(null);
@@ -62,7 +62,8 @@
 
   function ratio(a, b) {
     var la = luminance(a), lb = luminance(b);
-    return Math.round(((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)) * 100) / 100;
+    // Truncated, never rounded up: 4.496 must not pass as 4.5.
+    return Math.floor(((Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)) * 100) / 100;
   }
 
   function hex(c) {
@@ -128,27 +129,39 @@
     return !!el.closest('[aria-hidden="true"], [inert]');
   }
 
+  function mix(a, b, o) {
+    return [Math.round(a[0] * o + b[0] * (1 - o)), Math.round(a[1] * o + b[1] * (1 - o)), Math.round(a[2] * o + b[2] * (1 - o)), 1];
+  }
+
   /**
-   * The colour actually behind an element, composited through its ancestors.
-   * Returns {bg, opacity} or {unmeasurable: reason} when an image or gradient sits behind it.
+   * The colour actually behind an element (and, given fg, the text colour as seen), composited along the
+   * ancestor path with every background and every group opacity. {unmeasurable: reason} when an image or
+   * gradient can show through.
    */
-  function backdrop(el) {
-    var layers = [];
-    var opacity = 1;
-    for (var node = el; node && node.nodeType === 1; node = node.parentElement) {
-      var cs = getComputedStyle(node);
-      if (cs.backgroundImage && cs.backgroundImage !== "none") {
+  function backdrop(el, fg) {
+    var path = [];
+    for (var node = el; node && node.nodeType === 1; node = node.parentElement) path.push(node);
+    var opaqueSeen = false, faded = false;
+    for (var i = 0; i < path.length; i++) {
+      var cs = getComputedStyle(path[i]);
+      if (cs.backgroundImage && cs.backgroundImage !== "none" && (!opaqueSeen || faded)) {
         return { unmeasurable: /gradient\(/.test(cs.backgroundImage) ? "gradient behind text" : "image behind text" };
       }
       var c = rgba(cs.backgroundColor) || [0, 0, 0, 0];
-      if (c[3] > 0) layers.push(c);
-      if (c[3] >= 1) break;
-      opacity *= +cs.opacity;
+      if (c[3] >= 1) opaqueSeen = true;
+      if (opaqueSeen && +cs.opacity < 1) faded = true;
     }
-    var base = [255, 255, 255, 1];
-    if (layers.length && layers[layers.length - 1][3] >= 1) base = layers.pop();
-    for (var i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
-    return { bg: base, opacity: opacity };
+    // Paint from the root down; a group opacity mixes its whole subtree with what lies behind it.
+    function paint(i, canvas) {
+      var cs = getComputedStyle(path[i]);
+      var c = rgba(cs.backgroundColor) || [0, 0, 0, 0];
+      var here = c[3] > 0 ? over(c, canvas) : canvas;
+      var res = i === 0 ? { bg: here, fg: fg ? over(fg, here) : null } : paint(i - 1, here);
+      var o = +cs.opacity;
+      if (o < 1) res = { bg: mix(res.bg, canvas, o), fg: res.fg ? mix(res.fg, canvas, o) : null };
+      return res;
+    }
+    return paint(path.length - 1, [255, 255, 255, 1]);
   }
 
   function textElements() {
@@ -180,7 +193,7 @@
     return px >= 24 || (px >= 18.66 && weight >= 700);
   }
 
-  var measureCtx = document.createElement("canvas").getContext("2d");
+  var measureCtx = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
   function charsPerLine(el, cs) {
     measureCtx.font = cs.fontStyle + " " + cs.fontWeight + " " + cs.fontSize + " " + cs.fontFamily;
     var s = "the quick brown fox jumps over a lazy dog and keeps reading";
@@ -209,9 +222,11 @@
     var tag = el.tagName;
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") {
       var type = (el.getAttribute("type") || "").toLowerCase();
-      if (type === "submit" || type === "button" || type === "reset") {
-        if ((el.value || "").trim()) return { name: el.value, how: "value" };
+      if (type === "submit" || type === "reset") {
+        return { name: (el.getAttribute("value") || "").trim() || type, how: "value or default" };
       }
+      if (type === "button" && (el.value || "").trim()) return { name: el.value, how: "value" };
+      if (type === "image" && (el.getAttribute("alt") || "").trim()) return { name: el.alt, how: "alt" };
       if (el.labels && el.labels.length) {
         var lt = Array.prototype.map.call(el.labels, function (l) { return l.textContent; }).join(" ").trim();
         if (lt) return { name: lt, how: "label" };
@@ -222,6 +237,8 @@
     }
     var text = (el.innerText || "").trim();
     if (text) return { name: text, how: "content" };
+    var labelled = el.querySelector("[aria-label]");
+    if (labelled && labelled.getAttribute("aria-label").trim()) return { name: labelled.getAttribute("aria-label"), how: "child aria-label" };
     var img = el.querySelector("img[alt]");
     if (img && img.alt.trim()) return { name: img.alt, how: "img alt" };
     var svgTitle = el.querySelector("svg title");
@@ -291,7 +308,7 @@
       if (!text) return;
       if (ariaHidden(el)) return;
       if (!visible(el)) {
-        if (text.length >= 20 && cs.display !== "none" && !el.closest("[hidden], dialog:not([open]), details:not([open]), [role=menu], [role=dialog], [role=tooltip], nav")) {
+        if (text.length >= 20 && el.getClientRects().length > 0 && cs.display !== "contents" && !el.closest("[hidden], dialog:not([open]), details:not([open]), [role=menu], [role=dialog], [role=tooltip], nav")) {
           result.hiddenText.push({ selector: selectorOf(el), text: sample(text) });
         }
         return;
@@ -301,7 +318,7 @@
       result.textElements++;
       var px = parseFloat(cs.fontSize), weight = parseInt(cs.fontWeight, 10) || 400;
       var fg = rgba(cs.color) || [0, 0, 0, 1];
-      var back = backdrop(el);
+      var back = backdrop(el, fg);
       var family = firstFamily(cs.fontFamily);
       var fkey = family + "|" + px + "|" + weight;
       result.fonts[fkey] = (result.fonts[fkey] || 0) + text.length;
@@ -327,7 +344,7 @@
         if (result.unmeasurable.length < 40) result.unmeasurable.push({ selector: selectorOf(el), text: sample(text), reason: back.unmeasurable });
         return;
       }
-      var effective = over([fg[0], fg[1], fg[2], fg[3] * back.opacity], back.bg);
+      var effective = back.fg;
       var large = isLarge(px, weight);
       var key = hex(effective) + "|" + hex(back.bg) + "|" + (large ? "L" : "N");
       var g = groups[key];
@@ -346,15 +363,16 @@
     document.querySelectorAll("input[placeholder], textarea[placeholder]").forEach(function (el) {
       if (!visible(el) || !el.placeholder.trim()) return;
       var pc = rgba(getComputedStyle(el, "::placeholder").color);
-      var back = backdrop(el);
-      if (!pc || back.unmeasurable) return;
-      var eff = over(pc, back.bg);
+      var back = pc ? backdrop(el, pc) : { unmeasurable: "no colour" };
+      if (back.unmeasurable) return;
+      var eff = back.fg;
       result.placeholders.push({ selector: selectorOf(el), fg: hex(eff), bg: hex(back.bg), ratio: ratio(eff, back.bg), required: 4.5 });
     });
 
     var all = document.body ? document.body.getElementsByTagName("*") : [];
     var fillMap = Object.create(null), borderMap = Object.create(null);
     var docH = Math.max(docEl.scrollHeight, vh);
+    var wide = [];
     var painted = [document.documentElement, document.body].concat(Array.prototype.slice.call(all));
     for (var i = 0; i < painted.length; i++) {
       var el = painted[i];
@@ -365,6 +383,7 @@
       if (r.width <= 0 || r.height <= 0) continue;
       var area = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * r.height;
       var bgc = rgba(cs.backgroundColor);
+      if (bgc && bgc[3] >= 0.95 && r.width >= 0.9 * vw && area > 0) wide.push([area, hex(bgc)]);
       if (bgc && bgc[3] >= 0.5 && area > 0) {
         var bk = hex(bgc);
         fillMap[bk] = fillMap[bk] || { colour: bk, area: 0, selector: selectorOf(el) };
@@ -417,9 +436,10 @@
     Object.keys(borderMap).forEach(function (k) { result.borders.push(borderMap[k]); });
 
     // The ground: what the page itself is painted with.
-    var groundEl = document.body && rgba(getComputedStyle(document.body).backgroundColor)[3] > 0 ? document.body : document.documentElement;
-    var gc = rgba(getComputedStyle(groundEl).backgroundColor);
-    result.ground = gc && gc[3] > 0 ? hex(over(gc, [255, 255, 255, 1])) : "#ffffff";
+    // The deepest viewport-wide opaque fill close to the largest one (an #app wrapper over a white body wins).
+    result.ground = "#ffffff";
+    var maxWide = wide.reduce(function (m, w) { return Math.max(m, w[0]); }, 0);
+    wide.forEach(function (w) { if (w[0] >= 0.8 * maxWide) result.ground = w[1]; });
 
     // Rows of three or more equal, card-like siblings.
     var parents = new Set();
@@ -472,7 +492,7 @@
       var culprits = [];
       for (var q = 0; q < all.length && culprits.length < 200; q++) {
         var e = all[q], rr = e.getBoundingClientRect();
-        if (rr.width <= 0 || (rr.right <= vw + 1 && rr.left >= -1)) continue;
+        if (rr.width <= 0 || rr.right <= vw + 1) continue; // only rightward overflow scrolls the page
         var cs2 = getComputedStyle(e);
         if (cs2.position === "fixed" || cs2.display === "none") continue;
         var clipped = false;

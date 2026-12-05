@@ -47,7 +47,7 @@ def text_group(fg, bg, chars=100, size=16, weight=400, ratio=None, selector="p")
 class ColourMaths(unittest.TestCase):
     def test_contrast_matches_wcag_reference_values(self):
         self.assertEqual(at.contrast_ratio((0, 0, 0), (255, 255, 255)), 21.0)
-        self.assertEqual(at.contrast_ratio(at.hex_to_rgb("#777"), at.hex_to_rgb("#fff")), 4.48)
+        self.assertEqual(at.contrast_ratio(at.hex_to_rgb("#777"), at.hex_to_rgb("#fff")), 4.47)  # 4.478, truncated
         self.assertEqual(at.contrast_ratio(at.hex_to_rgb("#767676"), at.hex_to_rgb("#ffffff")), 4.54)
 
     def test_hex_parsing(self):
@@ -223,6 +223,25 @@ class DirectionBoard(unittest.TestCase):
         self.assertIn("&lt;script&gt;", page)
         self.assertNotIn("fonts.googleapis", page)
 
+    def test_contrast_pairs(self):
+        rows = at.contrast_pairs(["#000000", "#ffffff", "#888888", "#ffffff", "#bbbbbb", "#ffffff"])
+        self.assertEqual([(r["text"], r["large_or_ui"]) for r in rows], [(True, True), (False, True), (False, False)])
+        with self.assertRaises(ValueError):
+            at.contrast_pairs(["#000000"])
+
+    def test_capture_keeps_state_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            review = Path(tmp) / "review"
+            (review / "pass2").mkdir(parents=True)
+            state = review / "STATE.md"
+            state.write_text("Step: 7\nLatest capture: OLD-CAPTURE\nNext: fix\n", encoding="utf-8")
+            self.assertTrue(at.update_state(review / "pass2", review / "pass2" / "evidence.md"))
+            text = state.read_text(encoding="utf-8")
+            self.assertIn("pass2", text)
+            self.assertNotIn("OLD-CAPTURE", text)
+            self.assertTrue(text.startswith("Step: 7") and "Next: fix" in text)
+            self.assertFalse(at.update_state(Path(tmp) / "elsewhere", Path(tmp) / "e.md"))
+
     def test_state_parsing(self):
         self.assertEqual(at.parse_state("390:menu=button.menu"), (390, "menu", "click", "button.menu"))
         self.assertEqual(at.parse_state("1440:cta=hover:a.cta"), (1440, "cta", "hover", "a.cta"))
@@ -263,6 +282,7 @@ class CaptureEndToEnd(unittest.TestCase):
 
     def test_every_planted_defect_is_found(self):
         self.assertTrue(self.found("contrast", "p.faint", "measured"), "oklch low-contrast text")
+        self.assertTrue(self.found("contrast", "p.faded", "measured"), "group opacity lowers contrast")
         self.assertTrue(self.found("placeholder-contrast", "input", "measured"))
         overflow = self.found("overflow", "div.wide", "measured")
         self.assertTrue(overflow and overflow[0]["widths"] == [390], "overflow only at 390")
