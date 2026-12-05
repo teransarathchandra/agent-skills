@@ -39,6 +39,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `capture <url> --out review/pass1` | Captures at each width, named states, reduced motion; `evidence.md` with computed contrast, focus, overflow, clipped text, target size, names, images, headings, token adherence, runtime errors, each marked measured or uncertain, plus pattern questions for the brief |
 | `capture … --pseudo-locale` | The page again with every string accented and about 40% longer: what breaks when it is translated |
 | `capture … --compare review/pass0/evidence.json` | Resolved, new and persisting findings since the last pass |
+| `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built |
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
 | `sheet a.png b.png` | Captures side by side: build against references, or pass against pass |
 | `ledger check` / `ledger add` | Opt-in, local record of palettes and faces across your projects, to catch a house style |

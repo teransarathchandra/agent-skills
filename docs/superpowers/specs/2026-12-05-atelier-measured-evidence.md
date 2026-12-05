@@ -1,6 +1,6 @@
 # Atelier 0.2: measured evidence
 
-Status: accepted, 2026-12-05. Builds on the [0.1 design](2026-11-25-atelier-design.md) and the gaps its [validation](../../atelier/VALIDATION.md) recorded.
+Status: accepted, 2026-12-05; amended the same day after the specialist critique, the QA review and the headless run (see "Amendments"). Builds on the [0.1 design](2026-11-25-atelier-design.md) and the gaps its [validation](../../atelier/VALIDATION.md) recorded.
 
 ## Problem
 
@@ -27,8 +27,8 @@ Atelier's third conviction is "evidence over self-assessment", but in 0.1 the on
 | In-page measurement script (contrast with composited backgrounds, focus visibility, overflow, tap targets, names, images, type and palette inventory, token adherence, console errors) | **Build (tier 1)** | Closes gaps 1 and 3; feeds the reviewer facts it cannot get from pixels. Tool-agnostic JS so `/browse` and `playwright-cli` can run it too. |
 | Pattern signals mapped to patterns.md entries | **Build (tier 1), as questions** | Cheap and reliable for a dozen signals. Emitted as "did the brief choose this?", never as violations, to keep "judgment over rules". |
 | One capture command (viewports, settle, scroll-to-trigger reveals, viewport-only 390, reduced-motion, focus probe, states) | **Build (tier 1)** | Every validation run hand-wrote this; standardises captures and names. |
-| Cross-project ledger of design fingerprints, checked at direction time and after build | **Build (tier 2)** | The only mechanism that can see house style across projects. Local, user-level, off switch, excludes the current project. |
-| Direction board: the three directions rendered as specimens, with contrast pre-checks and ledger similarity, captured to one image | **Build (tier 3)** | Turns the pick into a visual comparison and catches failing palettes before any build. |
+| Cross-project ledger of design fingerprints, checked at direction time and after build | **Build (tier 2), opt-in** | The only mechanism that can see house style across projects. Local, user-level, opt-in (`--init`), `ATELIER_LEDGER=off`, excludes the current project, and its output is a question, never a block. |
+| Direction board: the three directions rendered as specimens, with contrast pre-checks, captured to one image | **Build (tier 3)** | Turns the pick into a visual comparison and catches failing palettes before any build. No similarity score on the board. |
 | Comparison sheets (build vs references, pass N vs N+1) | **Build (tier 3)** | The comparative review is the highest-ranked review question; one image makes it concrete. |
 | Resumable run state (`review/STATE.md`) | **Build (doc only)** | Interrupted runs are common; costs only instructions. |
 | Numeric design score | Reject | Self-graded numbers are not comparable across runs; would invite score-chasing. |
@@ -41,7 +41,7 @@ Atelier's third conviction is "evidence over self-assessment", but in 0.1 the on
 ## Design
 
 - `skills/atelier/scripts/measure.js`: defines `atelierMeasure()` in the page and returns JSON. No dependencies.
-- `skills/atelier/scripts/atelier.py`: Python 3.9+, stdlib, with Playwright imported lazily. Subcommands `capture`, `ledger check|add`, `board`, `sheet`. Pure analysis (colour maths, WCAG ratios, OKLCH, clustering, fingerprints, similarity, Markdown rendering) is importable and unit-tested without a browser.
+- `skills/atelier/scripts/atelier.py`: Python 3.9+, stdlib, with Playwright imported lazily. Subcommands `capture`, `report` (evidence.md from measure.js output saved by another browser tool), `contrast` (planned token pairs), `ledger check|add`, `board`, `sheet`. Pure analysis (colour maths, WCAG ratios, OKLCH, clustering, fingerprints, similarity, Markdown rendering) is importable and unit-tested without a browser.
 - `references/evidence.md`: what each measurement means, its limits, and how to act on it. SKILL.md links it at steps 2, 6, 7 and 8.
 - The reviewer agent keeps `Read, Glob, Grep`; it reads `evidence.md` and the sheets.
 
@@ -51,6 +51,23 @@ Atelier's third conviction is "evidence over self-assessment", but in 0.1 the on
 - Background is resolved through DOM ancestors; text absolutely positioned over a sibling image may be mismeasured and is listed when detectable.
 - Cross-origin stylesheets cannot be read for reduced-motion rules or tokens.
 - Similarity is about palette and type, not layout.
+
+## Amendments
+
+- From the specialist critique:
+  - every finding carries a confidence level (measured, uncertain or not measured);
+  - output is capped;
+  - disabled, sr-only and inline-link cases are exempt;
+  - the ledger is opt-in, and the board carries no similarity score;
+  - clipped-text detection, a `--pseudo-locale` pass and `--compare` diffs are added.
+- From the QA review and a real-site run:
+  - opacity is composited along the ancestor path;
+  - ratios are truncated rather than rounded;
+  - a set of false positives is removed (listed in VALIDATION round 4);
+  - capture works with CSP, SVG documents and navigation.
+- From the headless run:
+  - `contrast`, because the run hand-wrote a contrast script;
+  - `capture` keeps `review/STATE.md`'s latest-capture line current.
 
 ## Tests
 

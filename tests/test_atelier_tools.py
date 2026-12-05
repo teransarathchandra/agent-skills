@@ -263,7 +263,7 @@ class CaptureEndToEnd(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.ev = {}
-        for name in ("defects", "clean"):
+        for name in ("defects", "clean", "app-shell"):
             out = Path(cls.tmp.name) / name
             with contextlib.redirect_stdout(io.StringIO()):
                 at.main(["capture", str(FIXTURES / f"{name}.html"), "--out", str(out), "--widths", "1440,390",
@@ -307,6 +307,13 @@ class CaptureEndToEnd(unittest.TestCase):
         self.assertEqual(self.ev["clean"]["findings"], [])
         self.assertEqual(self.ev["clean"]["questions"], [])
         self.assertIn("not checked", self.ev["clean"]["token_note"])
+
+    def test_ancestor_opacity_and_app_shell_ground(self):
+        shell = self.ev["app-shell"]
+        faded = [f for f in shell["findings"] if f["check"] == "contrast" and "card" in f["where"]]
+        self.assertTrue(faded, "a parent's opacity over an opaque card must lower its contrast")
+        self.assertTrue(shell["fingerprint"]["dark"], "a full-page #app wrapper is the ground, not the white body")
+        self.assertEqual(shell["fingerprint"]["ground"], "#11161c")
 
     def test_captures_exist_and_focus_probe_stops_at_wrap(self):
         out = self.ev["defects_dir"]

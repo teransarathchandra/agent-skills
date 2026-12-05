@@ -92,7 +92,7 @@ This round added `scripts/atelier.py` and `scripts/measure.js` ([spec](../superp
 | Fresh-context QA review of the code | 9 bugs, all fixed and pinned by tests (see below) |
 | Scoped headless run: `claude -p "/atelier Refine the settings screen in index.html"` on a fictional field-notes app, with this branch's skill and reviewer agent copied into a scratch project | Stopped at the 5-hour usage limit after pass 2 (details below) |
 
-What the headless run did, unprompted:
+The headless run used the skill as of commit `c374a69`, before the QA fixes. What it did, unprompted:
 
 - It captured a pass 0 baseline (7 measured findings), two reference sites, and passes 1 and 2 with `--state`, `--pseudo-locale` and `--compare`.
 - It made a build-versus-references sheet and a pass-versus-pass sheet.
