@@ -9,7 +9,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - Each radius, shadow and colour finding (contrast, off-token, off-palette) is traced on the live page, at its width or in its state, to the declaration that won: the rule's selector, file and line (the original line through a source map), the style attribute, an inherited colour, the browser's default, or a script-built sheet. evidence.md shows it in a "Set by" column.
   - A `var()` names where each custom property is defined and its value, so a fix can land on the token.
   - Each trace is checked against the rendered value; a value no declaration reproduces (an animation) is "not traced", never a wrong line.
-  - Source maps are read only from a `data:` URI or the stylesheet's own site, at most 5 MB. Paths are relative to the working folder or the site; never absolute.
+  - `color: inherit` is walked past to the rule that decides the colour; `currentColor` names where the text colour is set; a narrower width's own rule is shown beside the widest one's.
+  - Source maps are read only from a `data:` URI or the captured site's origin, at most 5 MB, refused before the rest is read. Paths are relative to the working folder or the site; never absolute.
   - `check --format github` annotations carry `file=` and `line=` for files in the checkout. `--no-trace` turns tracing off. Finding keys and text are unchanged.
 - `atelier` 0.8.0, accepted findings and a CI gate. Design and research: `docs/superpowers/specs/2026-12-06-atelier-accepted-and-gate.md`; tests: `tests/test_atelier_gate.py`; validation: `docs/atelier/VALIDATION.md`.
   - `review/accepted.json` records a measured finding left on purpose: its exact key, the reason, and an optional end date. `--accepted` on `capture` and `report` moves it to an "Accepted" section of evidence.md; evidence.json keeps every finding, so keys and `--compare` are unchanged. The dossier shows the same.

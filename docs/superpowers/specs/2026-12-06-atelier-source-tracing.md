@@ -33,12 +33,15 @@ Sources: developer.chrome.com/docs/devtools/css/reference; chromedevtools.github
 | Trace the exact element measure.js measured (a reference kept in the page), not its selector | **Built** | measure.js selectors are labels, not unique paths: on react.dev 29 of 40 did not resolve, and a resolved one can be another element |
 | Trace only what becomes a finding: the same analysis runs on the live measurement first | **Built** | About 25 ms an element on a large site; tracing every colour and box would add seconds per width. Capped at 40 a width or state, and a capped finding says so |
 | Families: corner radius, box, text and drop shadows, text, background and border colours (contrast, off-token, the direction's palette) | **Built** | The values a direction decides. Placeholder, focus, target size, pseudo-elements and shadow DOM are deferred |
-| The winner by the cascade: rules in the protocol's order (layers, media and source order included), the style attribute above normal rules, `!important` above that (layered important rules in reverse), an important style attribute above all; inherited text colour from the nearest ancestor that sets it | **Built** | Probed on a fixture with each case, at 1440 and 390 |
+| The winner by the cascade: rules in the protocol's order (layers, media and source order included), the style attribute above normal rules, `!important` above that (layered important rules in reverse), an important style attribute above all; inherited text colour from the nearest ancestor that sets it, walking past `inherit`, `unset` and `currentColor` | **Built** | Probed on a fixture with each case, at 1440 and 390. A reset's `a { color: inherit }` reproduces any colour, so the self-check cannot catch it: it is never the source |
+| `currentColor` in a border, shadow or background: the rule, plus where the text colour it repeats is decided | **Built** | The fix is the text colour, or replacing `currentColor` |
+| A merged finding whose narrower width is set by another rule (a media query) shows both | **Built** | Fixing one leaves the other |
+| The direction's findings are traced before contrast and token findings within the cap | **Built** | They are what 0.9 is for; a page with many failing text colours would otherwise cap them out |
 | Self-check: the winner must reproduce the rendered value on that element, or the finding is "not traced" | **Built** | A confident wrong line is worse than none. The fixture's animated radius proves the check: the static rule says 4px, the page shows 17px |
 | `var()`: the declaration and where each custom property it uses is defined, with its value | **Built** | The fix for a direction finding is usually the token |
-| Source maps (v3, read from a `data:` URI or the stylesheet's own site, at most 5 MB, never `sourcesContent`) | **Built** | Sass, PostCSS, CSS modules and Vite all map to the original line. Any other address is refused, so a page cannot point the capture at an internal service or a local file |
+| Source maps (v3, read from a `data:` URI or the origin of the address being captured, at most 5 MB read as a stream, never `sourcesContent`) | **Built** | Sass, PostCSS, CSS modules and Vite all map to the original line. The origin is the one the user gave, not the stylesheet's: a page that links a stylesheet from an internal host cannot make the capture fetch from it. Any other address, a local file and a redirect are refused |
 | Vite's `data-vite-dev-id` | **Built** | Names the file of each `<style>` the dev server injects, when no map is turned on |
-| Paths never absolute: relative to the working folder, a path on the target's own site, or the last two parts | **Built** | Evidence travels; a home folder in it would leak who ran it |
+| Paths never absolute: relative to the working folder, a path on the target's own site, or the last two parts (including another machine's path, from a dev server in a container) | **Built** | Evidence travels; a home folder in it would leak who ran it |
 | Findings' keys and text unchanged; the trace is a new `source` field | **Built** | 0.8's acceptances and baselines match keys |
 | `check --format github` adds `file=` and `line=` when the file exists in the working folder | **Built** | The annotation lands on the line in the pull request's diff |
 | `--no-trace` | **Built** | Old browsers, or a run where seconds matter |
@@ -51,7 +54,9 @@ Sources: developer.chrome.com/docs/devtools/css/reference; chromedevtools.github
 - [x] A Sass source map written by Dart Sass resolves to the `.scss` line.
 - [x] A token names where it is defined and its value.
 - [x] A value an animation holds is "not traced", not traced to the static rule.
-- [x] A map on a local file is refused; a cross-origin, a link-local or another port's map is never fetched.
+- [x] A map on a local file is refused; a cross-origin, a link-local or another port's map is never fetched, nor one beside a stylesheet on an internal host; a map over 5 MB is refused before it is all read.
+- [x] `color: inherit` is never the source; `currentColor` names where the text colour is decided.
+- [x] A narrower width's own rule is kept; the direction's findings are traced first.
 - [x] A state's finding is traced in the state.
 - [x] Keys and text are the same with and without tracing; no absolute path or home folder in any written file.
 - [x] GitHub annotations carry `file=` and `line=` for files in the working folder, and nothing else.
