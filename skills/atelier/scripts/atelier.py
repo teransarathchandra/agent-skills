@@ -1304,8 +1304,9 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         wide_keys = {f["key"] for f in wide}
         only: Dict[int, List[str]] = {}
         for f in narrow:
-            if f["key"] not in wide_keys:
-                aspect = RULE_ASPECTS.get(f["key"].split("|")[1], f["key"].split("|")[1])
+            rule = f["key"].split("|")[1]
+            if (f["key"].rsplit("|", 1)[0] if rule in PER_WIDTH_RULES else f["key"]) not in wide_keys:
+                aspect = RULE_ASPECTS.get(rule, rule)
                 if aspect not in only.setdefault(f["width"], []):
                     only[f["width"]].append(aspect)
         conformance["narrower"] = [{"width": w, "aspects": a} for w, a in sorted(only.items(), reverse=True)]
@@ -1324,6 +1325,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     for name, st in (states or {}).items():
         row = {"name": name, "width": st["width"], "action": st["action"], "selector": st["selector"],
                "steps": st.get("steps") or [], "navigated": st.get("navigated"), "client_route": st.get("client_route"),
+               "reloaded": bool(st.get("reloaded")),
                "measured": "m" in st and st["width"] in viewports, "new": []}
         if row["measured"]:
             new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
@@ -1495,7 +1497,8 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             how = (" → ".join(_cell(x) for x in st["steps"]) if len(st.get("steps") or []) > 1
                    else f"{st['action']} `{_cell(st['selector'])}`")
             head = f"- **{_cell(st['name'])}** at {st['width']} ({how})" + (
-                f", client route {_cell(st['client_route'])}" if st.get("client_route") else "")
+                f", client route {_cell(st['client_route'])}" if st.get("client_route") else "") + (
+                ", the page loaded again" if st.get("reloaded") else "")
             if st.get("navigated"):
                 lines.append(f"{head}: the {st['action']} navigated to {_cell(st['navigated'])}, so it was not measured. "
                              "Target a control that opens something in place, or capture that page on its own.")
@@ -1824,19 +1827,25 @@ def typed_values(specs: Sequence[Dict]) -> List[str]:
     return sorted((v for v in vals if isinstance(v, str) and len(v.strip()) >= 4), key=len, reverse=True)
 
 
-def scrub(obj, secrets: Sequence[str]):
-    """`obj` with every typed value removed, wherever the page echoed it back ("No account for name@example.com")."""
+def scrub(ev: Dict, secrets: Sequence[str]) -> Dict:
+    """Evidence with typed values removed where the page can echo them back ("No account for name@example.com").
+
+    That is finding text, and the key of a runtime finding (a console line). The page's own measurements are taken
+    before anything is typed and a state's are not stored, so selectors, paths and other keys are left as they are."""
     if not secrets:
-        return obj
-    if isinstance(obj, str):
+        return ev
+
+    def clean(text: str) -> str:
         for v in secrets:
-            obj = obj.replace(v, "…")
-        return obj
-    if isinstance(obj, list):
-        return [scrub(x, secrets) for x in obj]
-    if isinstance(obj, dict):
-        return {scrub(k, secrets): scrub(v, secrets) for k, v in obj.items()}
-    return obj
+            text = text.replace(v, "…")
+        return text
+    findings = []
+    for f in ev.get("findings", []):
+        f = dict(f, what=clean(f["what"]))
+        if f["key"].startswith("runtime|"):
+            f["key"] = clean(f["key"])
+        findings.append(f)
+    return dict(ev, findings=findings)
 
 
 class StepFailed(Exception):
@@ -1865,11 +1874,11 @@ def run_steps(page, steps: Sequence[Dict]) -> None:
                 else:
                     getattr(loc, verb)(timeout=5000)
         except Exception as exc:  # noqa: BLE001
-            reason = str(exc).splitlines()[0][:120]
+            reason = (str(exc).splitlines() or [type(exc).__name__])[0]
             for secret in (step.get("text"), step.get("value")):
                 if secret:
                     reason = reason.replace(secret, "…")
-            raise StepFailed(i, step, reason) from None
+            raise StepFailed(i, step, reason[:120]) from None
 
 
 
@@ -1986,13 +1995,18 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             # A marker on this document: gone after the steps means a new page loaded; still there with a new URL means
             # the app changed route in place (pushState, a hash route), which is a state of this page and is measured.
             marker = f"atelier-{w}-{name}"
-            page.evaluate("m => { window.__atelierDocument = m; }", marker)
             last = steps[-1]
             st: Dict = {"width": w, "action": last["verb"] if len(steps) == 1 else "steps",
                         "selector": last.get("on") or last[last["verb"]], "steps": [describe_step(x) for x in steps]}
             # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
             states[name if sum(x["name"] == name for x in specs) == 1 else f"{name}-{w}"] = st
             try:
+                try:
+                    page.evaluate("m => { window.__atelierDocument = m; }", marker)
+                except Exception:  # noqa: BLE001 - a late redirect or reload replaced the document: mark the one it settled on
+                    page.wait_for_load_state("load", timeout=args.timeout * 1000)
+                    here = page.url
+                    page.evaluate("m => { window.__atelierDocument = m; }", marker)
                 run_steps(page, steps)
                 if steps[-1]["verb"] != "wait":
                     page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
@@ -2004,17 +2018,20 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
                 except Exception:  # noqa: BLE001 - the context was destroyed by a navigation still under way
                     page.wait_for_load_state("load", timeout=args.timeout * 1000)
                     same_document = False
-                if not same_document:
+                if not same_document and not _same_page(page.url, here):
                     # Another page is not a state of this one. Path only: a query can carry a token.
                     st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
                 else:
-                    if not _same_url(page.url, here):
+                    if not same_document:
+                        # The same page loaded again, as a server-rendered form does when it shows its errors.
+                        st["reloaded"] = True
+                    elif not _same_url(page.url, here):
                         st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
                     st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
             except StepFailed as exc:
                 console.append(f"state {name} at {w}: {exc}")
             except Exception as exc:  # noqa: BLE001
-                console.append(f"state {name} at {w}: {str(exc).splitlines()[0][:120]}")
+                console.append(f"state {name} at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
         if args.pseudo_locale and w in (max(widths), min(widths)):
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
             _settle(page, args.settle)
@@ -2101,10 +2118,9 @@ def cmd_capture(args) -> int:
             sys.exit(f"--state: two states are named {name!r} at {sw}")
         seen.append((name, sw))
     args.state_specs = [state_spec(f) for f in args.state] + (load_states(args.states, widths, seen) if args.states else [])
-    if getattr(args, "storage_state", None) and any(x["verb"] in ("fill", "select", "check", "press")
-                                                    for spec in args.state_specs for x in spec["steps"]):
-        print("note: states fill, choose or press keys while signed in; use a test account on a local or staging server, "
-              "since a submit can change data", file=sys.stderr)
+    if getattr(args, "storage_state", None) and args.state_specs:
+        print("note: states act on a signed-in app; a click or a submit can change data, so use a test account on a local "
+              "or staging server", file=sys.stderr)
     _check_setup(args, [args.scheme])
     opts, setup = theme_setup(args, args.scheme)
     out = Path(args.out)
@@ -2176,6 +2192,14 @@ def _bare(url: str) -> str:
     """The URL without an anchor (a hash route is kept), with an empty path written as /."""
     u = urllib.parse.urlsplit(url)
     return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path or "/", u.query, u.fragment if _hash_route(u.fragment) else ""))
+
+
+def _same_page(a: str, b: str) -> bool:
+    """The same address apart from the query: a form that submits to its own page and shows its errors."""
+    def drop(url: str) -> str:
+        u = urllib.parse.urlsplit(url)
+        return urllib.parse.urlunsplit((u.scheme, u.netloc, u.path, "", u.fragment))
+    return _same_url(drop(a), drop(b))
 
 
 def _same_url(a: str, b: str) -> bool:
@@ -2816,7 +2840,8 @@ def render_dossier(run: Dict, out: Path) -> str:
                 what = (f"navigated to {st['navigated']}; not measured" if st.get("navigated") else
                         "not measured" if not st.get("measured") else f"{len(st['new'])} new finding(s)" if st["new"] else "nothing new measured")
                 how = (e(" → ".join(st["steps"])) if len(st.get("steps") or []) > 1 else f"{e(st['action'])} <code>{e(st['selector'])}</code>")
-                route = f", client route {e(st['client_route'])}" if st.get("client_route") else ""
+                route = (f", client route {e(st['client_route'])}" if st.get("client_route") else
+                         ", the page loaded again" if st.get("reloaded") else "")
                 parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({how}){route}: {e(what)}</li>")
             parts.append("</ul>")
 

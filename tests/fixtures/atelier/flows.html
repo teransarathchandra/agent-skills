@@ -43,6 +43,12 @@
     <button class="btn" id="send" type="submit">Book</button>
     <div id="error" role="alert" hidden></div>
   </form>
+  <!-- A form the server answers by sending the same page again. -->
+  <form id="lookup" action="flows.html" method="get">
+    <label for="berth">Berth number</label>
+    <input id="berth" name="berth" type="text">
+    <button class="btn" id="find" type="submit">Find</button>
+  </form>
   <div id="panel" hidden>
     <p>Moorings</p>
     <button class="btn" id="sub-toggle" type="button" aria-expanded="false" aria-controls="sub">Rates</button>

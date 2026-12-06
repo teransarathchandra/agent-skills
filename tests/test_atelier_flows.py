@@ -29,6 +29,7 @@ STATES = [
     {"name": "settings", "width": 1440, "steps": [{"click": "#to-settings"}]},
     {"name": "away", "width": 1440, "steps": [{"click": "#away"}]},
     {"name": "broken", "width": 390, "steps": [{"click": "#more"}, {"click": "#nope"}]},
+    {"name": "lookup", "width": 1440, "steps": [{"fill": "#berth", "text": TOKEN + "-berth"}, {"click": "#find"}]},
 ]
 
 
@@ -74,7 +75,7 @@ class Validate(unittest.TestCase):
     def test_a_clean_file(self):
         specs, errs = at.validate_states(STATES, [1440, 390])
         self.assertEqual(errs, [])
-        self.assertEqual([s["steps"][0]["verb"] for s in specs], ["fill", "click", "press", "click", "click", "click"])
+        self.assertEqual([s["steps"][0]["verb"] for s in specs], ["fill", "click", "press", "click", "click", "click", "fill"])
 
     def test_a_state_flag_name_is_taken(self):
         _specs, errs = at.validate_states([{"name": "menu", "width": 390, "steps": [{"click": "#a"}]}], [390], taken=[("menu", 390)])
@@ -118,26 +119,41 @@ class Steps(unittest.TestCase):
                 pass
 
             def fill(self, text, timeout):
-                raise RuntimeError(f"Locator.fill: element is not an <input> while typing \"{text}\"\nCall log: ...")
+                raise RuntimeError(f"Locator.fill: element is not an <input> and could not be filled; {'x' * 29} while typing \"{text}\"\nCall log: ...")
 
         class Page:
             def locator(self, sel):
                 return Loc(sel)
 
-        steps = [{"verb": "click", "click": "#open"}, {"verb": "fill", "fill": "#card", "text": TOKEN}]
+        secret = TOKEN + "-a-long-card-reference"  # quoted across the 120-character cut
+        steps = [{"verb": "click", "click": "#open"}, {"verb": "fill", "fill": "#card", "text": secret}]
         with self.assertRaises(at.StepFailed) as cm:
             at.run_steps(Page(), steps)
         msg = str(cm.exception)
-        self.assertTrue(msg.startswith("step 2 (fill #card (12 characters)) failed: Locator.fill"), msg)
-        self.assertNotIn(TOKEN, msg)
+        self.assertTrue(msg.startswith("step 2 (fill #card (34 characters)) failed: Locator.fill"), msg)
+        self.assertNotIn(TOKEN[:6], msg, "no fragment of the value survives the cut")
         self.assertNotIn("Call log", msg)
 
     def test_scrub(self):
-        secrets = at.typed_values([{"steps": [{"text": TOKEN}, {"value": "large"}, {"text": "abc"}, {"verb": "click"}]}])
-        self.assertEqual(secrets, [TOKEN, "large"], "values under four characters match too much page text to remove")
-        ev = {"findings": [{"what": f'"{TOKEN} is not an email"', "widths": [1440]}], TOKEN: [TOKEN, 3, None]}
-        self.assertEqual(at.scrub(ev, secrets), {"findings": [{"what": '"… is not an email"', "widths": [1440]}], "…": ["…", 3, None]})
+        secrets = at.typed_values([{"steps": [{"text": TOKEN}, {"value": "password"}, {"text": "abc"}, {"verb": "click"}]}])
+        self.assertEqual(secrets, [TOKEN, "password"], "values under four characters match too much page text to remove")
+        ev = {"findings": [{"what": f'"{TOKEN} is not an email"', "key": "state|e|contrast|#999999|#ffffff|False",
+                            "where": "input[type=password]", "widths": [1440]},
+                           {"what": f"console: bad {TOKEN}", "key": f"runtime|console: bad {TOKEN}", "where": "console/network", "widths": []}],
+              "captures": {"390 password": "review/password/390-password.png"}, "target": "http://x/password"}
+        out = at.scrub(ev, secrets)
+        self.assertEqual([(f["what"], f["key"]) for f in out["findings"]],
+                         [('"… is not an email"', "state|e|contrast|#999999|#ffffff|False"), ("console: bad …", "runtime|console: bad …")])
+        self.assertEqual(out["findings"][0]["where"], "input[type=password]", "selectors, paths and other keys are left alone")
+        self.assertEqual((out["captures"], out["target"]), (ev["captures"], ev["target"]))
         self.assertIs(at.scrub(ev, []), ev)
+
+    def test_the_signed_in_note(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            at.main(["capture", "http://127.0.0.1:9/", "--out", str(Path(tmp) / "o"), "--widths", "1440",
+                     "--state", "1440:menu=click:#a", "--storage-state", str(Path(tmp) / "missing.json")])
+        self.assertIn("note: states act on a signed-in app", err.getvalue())
 
 
 class EveryWidth(unittest.TestCase):
@@ -154,6 +170,9 @@ class EveryWidth(unittest.TestCase):
         self.assertEqual([(f["key"], f["widths"]) for f in scale], [("direction|type-scale|fonts|390", [390])])
         self.assertIn("3 distinct type sizes (12, 16, 24)", scale[0]["what"])
         self.assertEqual(ev["direction"]["narrower"], [{"width": 390, "aspects": ["type sizes"]}])
+        both = at.build_evidence("http://x/", {1440: measure(ground="#f4f1ea", fonts={"Georgia|44|400": 1, "Verdana|16|400": 9, "Verdana|14|400": 1}),
+                                               390: crowded}, direction=d)
+        self.assertEqual(both["direction"]["narrower"], [], "over budget at the widest too: the table already shows it")
         self.assertIn("Off only at narrower widths, each with a `direction` finding above: type sizes at 390.", at.render_markdown(ev, None, ""))
         # Over budget at both widths, with other sizes: each width's finding describes that width.
         wide3 = measure(ground="#f4f1ea", fonts={"Georgia|44|400": 10, "Verdana|16|400": 90, "Verdana|14|400": 5})
@@ -244,6 +263,11 @@ class FlowsEndToEnd(unittest.TestCase):
         self.assertIn("client route /settings", self.md)
         self.assertEqual((self.rows["away"]["navigated"], self.rows["away"]["measured"]), ("/theme-media.html", False))
 
+    def test_a_server_rendered_form_is_the_same_page(self):
+        row = self.rows["lookup"]
+        self.assertEqual((row["reloaded"], row["navigated"], row["measured"]), (True, None, True))
+        self.assertIn("(fill #berth (18 characters) → click #find), the page loaded again: nothing new measured", self.md)
+
     def test_a_failed_step(self):
         self.assertFalse(self.rows["broken"]["measured"])
         self.assertIn("runtime|state broken at 390: step 2 (click #nope) failed", " ".join(self.keys))
@@ -272,6 +296,7 @@ class FlowsEndToEnd(unittest.TestCase):
         self.assertIn("(click #more → click #sub-toggle): 1 new finding(s)", doc)
         self.assertIn("(click <code>#to-settings</code>), client route /settings: 1 new finding(s)", doc)
         self.assertIn("Off only at narrower widths in pass1: corner radii, shadows at 390.", doc)
+        self.assertIn("(fill #berth (18 characters) → click #find), the page loaded again: nothing new measured", doc)
         self.assertNotIn(TOKEN, doc)
 
     def test_one_step_in_a_file_is_the_same_as_the_flag(self):
