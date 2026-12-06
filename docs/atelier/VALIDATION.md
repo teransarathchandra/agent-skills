@@ -249,6 +249,29 @@ The direction board, with a deliberately failing third palette:
 - A signed-in app's data states; nothing was submitted anywhere.
 - GraphQL endpoints, WebSockets and server-sent events (deferred).
 
+## 0.8.0: accepted findings and the CI gate
+
+| Check | Result |
+|---|---|
+| Key stability before the build: `flows.html` and `data.html` captured on two ports, react.dev captured twice | Every key the same, except a failed request's: `runtime\|HTTP 404: http://127.0.0.1:8751/missing.html` against `…8752…`. Same-site failed requests are now named by path (`HTTP 404: /api/missing.json`) and the keys match across ports; react.dev gave the same 25 keys both times |
+| `data.html` with loading and empty states, `accepted.json` accepting the skeleton's 6px radius, an expired acceptance of the empty card's 16px radius, and a stale key | The 6px finding left Findings for "Accepted: 1" with its reason; evidence.json still holds it; the 16px finding stayed open with "until 2020-01-01" named; the stale key was named for removal |
+| Acceptances of a contrast finding, a state's contrast finding, a pseudo-locale overflow and a missing alt | Each refused with its WCAG basis; the findings stay open; `check` exits 2 |
+| `accepted.json` with a missing reason, an unknown field, a duplicate key and a bad date | All four listed at once; `capture` stops before the browser starts |
+| `check` on pass 1: no baseline, then `--write-baseline`; pass 2 on another port with an error state added | Exit 1 naming the open 16px radius and the off-token grey; then 0 against the baseline; pass 2 exits 1 naming only the error banner's shadow (its page error is a runtime finding, not gated without `--runtime`) |
+| `--format github` with 13 findings whose text holds `%`, a newline and `::error::` | 10 error annotations, every line a single workflow command, the injected text escaped (`100%25%0A::error::…`), a notice for the 3 more, all 13 in the step summary. Escaping follows the Actions toolkit's `escapeData` and `escapeProperty`; the 10-per-step limit is from the toolkit's problem-matcher documentation |
+| Dossier with `review/accepted.json` | "Accepted in pass1" with the reason; the accepted finding is not in "Still open"; a broken accepted.json is listed as unreadable |
+| Each mechanism removed in turn (20 mutations: the accessibility refusal, the pseudo-locale and missing-alt classification, expiry, stale, duplicates, open findings in evidence.md and the dossier, the measured, runtime and baseline filters, the baseline's marker, both escapes, the annotation cap, path keys, check's exit 2 on a refusal, check reusing the capture's acceptances, the dossier's problem list) | A test fails for each |
+| Advisor pass before the PR | Fixed: the plain format printed page text raw, and a runner reads workflow commands from any line, so a console message with a newline could start one (also flagged by the automated security review); every printed field is now one line. A malformed finding or an unwritable baseline path crashed with exit 1, read as a regression; any failure in `check` now exits 2. The dossier's scheme variants listed accepted findings as open. The baseline recorded the target's query. Python 3.11+ accepted `20270131` as a date and 3.9 did not; both refuse it now. Heading structure is labelled best practice and reduced motion AAA, not cited as WCAG A or AA failures. Each has a test that fails without it; the up-front finding-shape check is also covered by the crash handler, so removing it alone fails nothing |
+| Fresh `/code-review` (high), eight findings | All fixed, each with a test that fails without it: the dossier's cards and Passes table counted accepted findings as open; the dossier ignored decisions a capture recorded from an `accepted.json` outside `review/` (now its fallback); a key only a scheme variant had was called stale; `--compare` listed accepted findings as new; a refused acceptance let `capture` exit 0 while `check` exited 2 (both exit 2 now); two `file://` failures outside the site's folder shared the key `HTTP 404: /`; the step summary was unescaped and uncapped (200 rows now); and uncertain findings could be accepted while the docs said only measured ones could (kept, and documented: a person who has checked one may accept it) |
+| Codex on #26: an acceptance that applies only to a scheme variant | The variant showed nothing open, and the decision and its reason were nowhere. The dossier's Accepted table now lists every decision for the pass and its variants once, with the captures it applies to; the test fails without the fix |
+| Real site: react.dev captured twice (1440 and 390, the search state), a baseline from the first, `check` on the second | Exit 0, and 0 with `--runtime`: 20 measured findings, the same keys both times. Without the baseline it exits 1 on the placeholder contrast the site has (2.15:1) |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.8.0)
+
+- A real CI run: the GitHub Actions job in ci.md is an example, checked for the escaping and the cap, not run on GitHub.
+- Gating `survey.json` (deferred).
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.

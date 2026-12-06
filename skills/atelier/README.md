@@ -53,6 +53,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
 | `sheet a.png b.png` | Captures side by side: build against references, or pass against pass |
 | `ledger check` / `ledger add` | Opt-in, local record of palettes and faces across your projects, to catch a house style |
+| `check evidence.json` | A gate for CI: exit 1 on a measured finding that is not accepted and not in the baseline, 2 on broken input; `--format github` annotates the run |
 | `report measure-*.json` | evidence.md from `measure.js` output saved by another browser tool |
 
 The ledger is off until you start it (`ledger add --init`, or say yes when Atelier offers). It stores, in `~/.claude/atelier/ledger.jsonl`, only a project label, the date, three colours, two font names and whether the ground is dark. `ATELIER_LEDGER=off` turns it off; `ATELIER_LEDGER=<path>` moves it.
@@ -70,6 +71,8 @@ The ledger is off until you start it (`ledger add --init`, or say yes when Ateli
 | `references/patterns.md` | Before building and during critique: familiar patterns, in context |
 | `references/contract.md` | Writing the direction contract and reading its checks |
 | `references/survey.md` | Surveying several routes, themes and signed-in pages |
+| `references/states.md` | Menus, forms, and loading, empty and error states: the states file |
+| `references/ci.md` | Accepting a measured finding with its reason, and the CI gate |
 | `references/critique.md` | Capture protocol, reviewer brief, rubric, pass loop |
 | `references/evidence.md` | The tools: capture and measurement, what each check means and its limits, board, sheets, ledger, resuming |
 | `scripts/atelier.py`, `scripts/measure.js` | Capture, measurement, board, sheets, ledger |
