@@ -32,6 +32,14 @@
   }
   // With ?worker, an offline-first app: once its service worker controls the page, the worker answers the API.
   // Registration is not waited on, as in most apps; without a worker the page fetches from the network.
+  // With ?both, a save (POST) a rule answers and a read (GET) of the same address that really fails: only the read's
+  // error is the app's.
+  // Only on a click, so the page's own capture never makes these requests.
+  if (location.search.indexOf("both") >= 0) {
+    document.querySelector("h1").addEventListener("click", function () {
+      fetch("/api/missing.json", { method: "POST", body: "{}" }).then(function () { return fetch("/api/missing.json"); }).catch(function () {});
+    });
+  }
   // With ?nocatch, a fetch with no error handling: a request that fails late becomes an uncaught error.
   if (location.search.indexOf("nocatch") >= 0) {
     setTimeout(function () {

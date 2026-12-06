@@ -1887,6 +1887,11 @@ def describe_rule(rule: Dict) -> str:
     return f"{who} answered {resp.get('status', 200)}{kind}"
 
 
+def _request_id(request) -> Tuple[str, str, int]:
+    """One request, as the route handler and the response and console listeners all see it."""
+    return (request.method, request.url, id(request))
+
+
 def install_rules(ctx, rules: Sequence[Dict], counts: List[int], routed: set, held: List) -> None:
     """Route each rule on a state's own context. Only fetch and XHR requests: holding the page, a script or a stylesheet
     would block the page's load. The latest route is tried first, so rules are added in reverse: the first rule wins."""
@@ -1900,7 +1905,10 @@ def install_rules(ctx, rules: Sequence[Dict], counts: List[int], routed: set, he
                 route.fallback()
                 return
             counts[i] += 1
-            routed.add(request.url)  # what it answered or broke is the state working, not a runtime finding
+            # What it answered or broke is the state working, not a runtime finding. The request itself, not its URL: a
+            # GET to the address a POST rule answered is still the app's own, and its failure still counts.
+            routed.add(_request_id(request))
+            routed.add(request.url)  # a console line names only the address; the HTTP line is matched by the request
             if rule["action"] == "hold":
                 held.append(route)
             elif rule["action"] == "fail":
@@ -2076,7 +2084,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
         pg.on("console", on_console)
         pg.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:4000]}"))
         # Scheme, host and path: a query can carry a token or what a form sent.
-        pg.on("response", lambda r: r.status >= 400 and r.url not in routed
+        pg.on("response", lambda r: r.status >= 400 and _request_id(r.request) not in routed
               and console.append(f"HTTP {r.status}: {_bare(r.url).split('?')[0]}"))
         return c, pg
 

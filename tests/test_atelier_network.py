@@ -122,7 +122,7 @@ class Validate(unittest.TestCase):
             route = Route("http://x/api/moorings.json")
             ctx.handler(route, route.request)
             self.assertEqual((sent[-1]["body"], sent[-1]["content_type"], sent[-1]["status"]), want + (resp.get("status", 200),))
-            self.assertEqual((counts, routed), ([1], {"http://x/api/moorings.json"}))
+            self.assertEqual((counts, routed), ([1], {"http://x/api/moorings.json", at._request_id(route.request)}))
 
     def test_a_rule_that_matched_nothing_is_noted(self):
         ev = at.build_evidence("http://x/", {1440: measure()}, states={
@@ -172,6 +172,13 @@ class NetworkEndToEnd(unittest.TestCase):
             held.write_text(json.dumps(STATES[:1]), encoding="utf-8")
             run(["capture", url + "?worker", "--out", str(cls.root / "worker"), "--widths", "1440", "--settle", "100", "--tabs", "0",
                  "--no-reduced-motion", "--states", str(held)])
+            both = cls.root / "both.json"
+            both.write_text(json.dumps([{"name": "saved", "width": 1440,
+                                         "network": [{"match": "**/api/missing.json", "method": "POST", "respond": {"status": 200, "json": {}}}],
+                                         "steps": [{"click": "h1"}]}]),
+                            encoding="utf-8")
+            run(["capture", url + "?both", "--out", str(cls.root / "both"), "--widths", "1440", "--settle", "100", "--tabs", "0",
+                 "--no-reduced-motion", "--states", str(both)])
             t = time.monotonic()
             run(["capture", url + "?nocatch", "--out", str(cls.root / "nocatch"), "--widths", "1440", "--settle", "100", "--tabs", "0",
                  "--no-reduced-motion", "--states", str(held)])
@@ -216,6 +223,15 @@ class NetworkEndToEnd(unittest.TestCase):
         self.assertEqual(ev["states"][0]["network"][0]["matched"], 1)
         self.assertEqual([f["what"] for f in ev["findings"] if f["check"] == "runtime"], [],
                          "a page with no error handling would throw if the held request were failed when the capture ends")
+
+    def test_only_the_request_a_rule_answered_is_quiet(self):
+        ev = json.loads((self.root / "both" / "evidence.json").read_text(encoding="utf-8"))
+        self.assertEqual(ev["states"][0]["network"][0]["matched"], 1)
+        http = [f["what"] for f in ev["findings"] if f["what"].startswith("HTTP ")]
+        # The rule answered the POST; the GET to the same address really failed, and only the state made it.
+        self.assertEqual(len(http), 1, http)
+        self.assertTrue(http[0].startswith("HTTP 404: ") and http[0].endswith("/api/missing.json"), http)
+        self.assertEqual(ev["states"][0]["measured"], True)
 
     def test_a_held_state_does_not_wait_for_a_quiet_network(self):
         # Waiting for the network to go quiet would cost the full 10 s timeout, since a held request never ends.
