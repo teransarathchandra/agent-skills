@@ -322,10 +322,10 @@ def analyse_viewport(m: Dict, width: int, prefix: str = "") -> List[Dict]:
     for g in ([] if prefix else m.get("text", [])):
         if g["ratio"] < g["required"]:
             fix = contrast_fix(g["fg"], g["bg"], g["required"], tokens)
-            f.append(_finding(tag + "contrast", "measured", width,
+            f.append(trace_hint(_finding(tag + "contrast", "measured", width,
                               f"{g['ratio']}:1 (needs {g['required']}:1) {g['fg']} on {g['bg']}, {g['size']:g}px/{g['weight']}, {g['count']} element(s), \"{g['text']}\""
                               + (f"; fix: {fix}" if fix else ""),
-                              g["selector"], key=f"{tag}contrast|{g['fg']}|{g['bg']}|{g['large']}"))
+                              g["selector"], key=f"{tag}contrast|{g['fg']}|{g['bg']}|{g['large']}"), g.get("ref"), "color"))
     for p in ([] if prefix else m.get("placeholders", [])):
         if p["ratio"] < p["required"]:
             fix = contrast_fix(p["fg"], p["bg"], 4.5, tokens)
@@ -410,6 +410,20 @@ def focus_findings(steps: List[Optional[Dict]]) -> List[Dict]:
     return out
 
 
+def colour_sources(m: Dict, min_area: float = 0) -> Dict[str, Tuple[Optional[int], str]]:
+    """For each rendered colour, the element first seen with it and the property that paints it (text, fill, border),
+    in the order the colour checks below pick their selector."""
+    out: Dict[str, Tuple[Optional[int], str]] = {}
+    for g in m.get("text", []):
+        out.setdefault(g["fg"], (g.get("ref"), "color"))
+    for f in m.get("fills", []):
+        if f["area"] >= min_area:
+            out.setdefault(f["colour"], (f.get("ref"), "background-image" if f.get("gradient") else "background-color"))
+    for b in m.get("borders", []):
+        out.setdefault(b["colour"], (b.get("ref"), "border-color"))
+    return out
+
+
 def token_findings(m: Dict, width: int) -> Tuple[List[Dict], str]:
     """Rendered colours that are not near any colour token on :root. Skipped, with a reason, when there are no tokens."""
     tokens = {k: tuple(v[:3]) for k, v in (m.get("tokens", {}).get("colours") or {}).items()}
@@ -430,9 +444,9 @@ def token_findings(m: Dict, width: int) -> Tuple[List[Dict], str]:
         if dist > 0.02 and colour not in ("#ffffff", "#000000"):
             ua = (f", the browser's {UA_DEFAULTS[colour]}, so never styled" if colour in UA_DEFAULTS else
                   f", matches the browser's default {UA_LOOKALIKES[colour]}" if colour in UA_LOOKALIKES else "")
-            out.append((weight, _finding("off-token", "measured", width,
+            out.append((weight, trace_hint(_finding("off-token", "measured", width,
                                          f"{kind} {colour} is not a token colour{ua} (nearest {name} {rgb_to_hex(tokens[name])}, dE {dist:.3f})",
-                                         selector, key=f"off-token|{colour}")))
+                                         selector, key=f"off-token|{colour}"), *colour_sources(m).get(colour, (None, "")))))
     out.sort(key=lambda wf: -wf[0])
     return [f for _, f in out[:10]], f"{len(tokens)} colour tokens on :root"
 
@@ -1021,8 +1035,9 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
     def row(aspect: str, declared: str, rendered: str, result: str) -> None:
         rows.append({"aspect": aspect, "declared": declared, "rendered": rendered, "result": result})
 
-    def find(rule: str, confidence: str, what: str, where: str = "", key: str = "") -> None:
+    def find(rule: str, confidence: str, what: str, where: str = "", key: str = "") -> Dict:
         findings.append(_finding("direction", confidence, width, what, where, key=f"direction|{rule}|{key or where}"))
+        return findings[-1]
 
     base, d = d, for_scheme(d, scheme)
     tokens = (m.get("tokens") or {}).get("colours") or {}
@@ -1090,8 +1105,10 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
         off = sorted(((w, c, kind, sel) for c, (w, kind, sel) in used.items() if not in_palette(c, list(palette.values()))), reverse=True)
         row("Palette", ", ".join(f"{k} {v}" for k, v in palette.items()), f"{len(used)} colours rendered, {len(off)} outside it",
             "ok" if not off else "off")
+        painted = colour_sources(m, min_area=16)
         for _, colour, kind, sel in off[:8]:
-            find("colour", "measured", f"{kind} {colour} ({oklch_text(colour)}) is neither a direction colour nor a mix of two", sel, key=colour)
+            trace_hint(find("colour", "measured", f"{kind} {colour} ({oklch_text(colour)}) is neither a direction colour nor a mix of two",
+                            sel, key=colour), *painted.get(colour, (None, "")))
         if d.get("accent_budget") is not None:
             budget = float(d["accent_budget"])
             if anat is None:
@@ -1148,26 +1165,30 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
             row("Corner radii", listed + " (square corners always allowed)",
                 ", ".join(f"{k}{'' if k == 'pill' else 'px'} x{v['count']}" for k, v in sorted(seen.items())) or "none", "ok" if not bad else "off")
             for k, v in bad:
-                find("radius", "measured", f"corner radius {k}{'' if k == 'pill' else 'px'} on {v['count']} element(s); the direction allows {listed}",
-                     v["selector"], key=k)
+                trace_hint(find("radius", "measured", f"corner radius {k}{'' if k == 'pill' else 'px'} on {v['count']} element(s); the direction allows {listed}",
+                                v["selector"], key=k), v.get("ref"), "border-radius")
     if d.get("shadows") in ("none", "subtle"):
         stance = d["shadows"]
         bad: Dict[str, List[str]] = {}  # kind -> selectors: box-shadow, drop-shadow (filter), text-shadow
+        first_ref: Dict[str, Optional[int]] = {}
         every = [dict(sh, kind="box-shadow") for sh in m.get("shadows", [])] + list(m.get("otherShadows", []))
         for sh in every:
             parts = _shadow_parts(sh)
             if stance == "none" and parts:
                 bad.setdefault(sh["kind"], []).append(sh["selector"])
+                first_ref.setdefault(sh["kind"], sh.get("ref"))
             elif stance == "subtle" and any(blur > 24 or abs(y) > 16 or (blur >= 12 and a >= 0.2 and oklch(hex_to_rgb(c))[1] >= 0.08)
                                             for _x, y, blur, c, a in parts):
                 bad.setdefault(sh["kind"], []).append(sh["selector"])
+                first_ref.setdefault(sh["kind"], sh.get("ref"))
         total = sum(len(v) for v in bad.values())
         row("Shadows", stance, ", ".join(f"{len(v)} {k}" for k, v in bad.items()) + " outside the stance" if bad else "within",
             "off" if bad else "ok")
         what = "shadows" if stance == "none" else "heavy or coloured shadows"
         for kind, selectors in bad.items():
-            find("shadow", "measured", f"{len(selectors)} element(s) have {what} ({kind}); the direction's shadow stance is {stance}"
-                 + ("" if total == len(selectors) else f" ({total} in all)"), selectors[0], key=kind)
+            trace_hint(find("shadow", "measured", f"{len(selectors)} element(s) have {what} ({kind}); the direction's shadow stance is {stance}"
+                            + ("" if total == len(selectors) else f" ({total} in all)"), selectors[0], key=kind),
+                       first_ref.get(kind), {"drop-shadow": "filter"}.get(kind, kind))
     if d.get("motion") in ("none", "feedback"):
         animated = m.get("animated", 0)
         limit = 0 if d["motion"] == "none" else 3
@@ -1313,10 +1334,15 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
                 if aspect not in only.setdefault(f["width"], []):
                     only[f["width"]].append(aspect)
         conformance["narrower"] = [{"width": w, "aspects": a} for w, a in sorted(only.items(), reverse=True)]
+        attach_sources(wide, widest)
+        for f in narrow:
+            attach_sources([f], viewports.get(f["width"]))
         findings += wide + narrow
     findings += vision_findings(widest, widths[0])
     for w in widths:
-        findings += analyse_viewport(viewports[w], w)
+        here = analyse_viewport(viewports[w], w)
+        attach_sources(here, viewports[w])
+        findings += here
     base_keys = {f["key"] for f in findings}
     for w, pm in sorted((pseudo or {}).items(), reverse=True):
         # Only what longer text newly breaks; anything already broken is reported once, above.
@@ -1332,18 +1358,21 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
                "measured": "m" in st and st["width"] in viewports, "new": []}
         if row["measured"]:
             new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
+            attach_sources(new, st["m"])
             findings += new
             row["new"] = [f["key"] for f in new]
             # Visible text elements the state shows beyond the page: 0 means the measurement saw no change.
             row["text_delta"] = st["m"].get("textElements", 0) - viewports[st["width"]].get("textElements", 0)
         state_rows.append(row)
     tok, token_note = token_findings(widest, widths[0])
+    attach_sources(tok, widest)
     findings += tok
     for line in (console or [])[:10]:
         line = line if len(line) <= 200 else (line[:12] + "…" + line[-110:] if line.startswith("HTTP ") else line[:200])
         findings.append(_finding("runtime", "measured", None, line, "console/network", key=f"runtime|{line[:80]}"))
     merged: Dict[str, Dict] = {}
     for f in findings:
+        f.pop("trace", None)  # what capture traced is in "source"; the hint itself is not evidence
         if f["key"] in merged:
             m = merged[f["key"]]
             if f["width"] and f["width"] not in m["widths"]:
@@ -1443,10 +1472,15 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         lines.append("")
     lines += [f"## Findings: {measured} measured, {uncertain} uncertain", ""]
     if fnd:
-        lines += ["| Confidence | Check | Widths | What | Where |", "|---|---|---|---|---|"]
+        traced = any(f.get("source") for f in fnd[:MAX_ROWS])
+        if traced:  # the rule, file and line that set the value, so a fix lands where the value is decided
+            lines += ["| Confidence | Check | Widths | What | Where | Set by |", "|---|---|---|---|---|---|"]
+        else:
+            lines += ["| Confidence | Check | Widths | What | Where |", "|---|---|---|---|---|"]
         for f in fnd[:MAX_ROWS]:
             widths = ", ".join(map(str, f["widths"])) or "all"
-            lines.append(f"| {f['confidence']} | {f['check']} | {widths} | {_cell(f['what'])} | `{_cell(f['where'])}` |")
+            lines.append(f"| {f['confidence']} | {f['check']} | {widths} | {_cell(f['what'])} | `{_cell(f['where'])}` |"
+                         + (f" {_cell(describe_source(f.get('source')))} |" if traced else ""))
         if len(fnd) > MAX_ROWS:
             lines.append(f"\n{len(fnd) - MAX_ROWS} more in evidence.json.")
     else:
@@ -2081,6 +2115,15 @@ def _context_inputs(args) -> Tuple[Optional[Dict], Optional[List[Tuple[str, Dict
     return direction, references
 
 
+def traceable(m: Dict, width: int, direction: Optional[Dict], scheme: Optional[str]) -> List[Dict]:
+    """The findings one measurement will give, with what each would trace: a superset of what build_evidence keeps
+    (it drops some direction rules at narrower widths), computed by the same functions."""
+    out = analyse_viewport(m, width)
+    if direction is not None:
+        out += direction_conformance(m, direction, width, [], scheme=scheme)["findings"]
+    return out + token_findings(m, width)[0]
+
+
 def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_opts: Optional[Dict] = None) -> Dict:
     """Capture and measure one page in an open browser: each width, the focus probe, vision, states, pseudo-locale
     and reduced motion, as `args` asks. Returns the raw parts for build_evidence and the URL the first load landed on."""
@@ -2090,6 +2133,8 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
     states: Dict[str, Dict] = {}
     landed, status = "", None
+    direction = getattr(args, "direction_contract", None)
+    trace_on = not getattr(args, "no_trace", True)  # capture traces unless --no-trace; survey never does
 
     def open_page(w: int, routed: Optional[set] = None, block_workers: bool = False, quiet: Optional[Dict] = None):
         """A context at width `w`. `routed` holds the URLs a state's rules answered or broke, and `quiet["offline"]` is
@@ -2135,6 +2180,8 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             page.screenshot(path=str(vshot))
             captures[f"{w} viewport"] = str(vshot)
         viewports[w] = _measure(page, script)
+        if trace_on:  # before the keyboard probe moves focus: trace the page as it was measured
+            viewports[w]["sources"] = trace_findings(page, url, traceable(viewports[w], w, direction, args.scheme))
         if w == max(widths):
             page.mouse.move(0, 0)
             _measure(page, script, "atelierFocusSnapshot()")
@@ -2240,6 +2287,9 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
                     elif not _same_url(page.url, here):
                         st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
                     st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
+                    if trace_on:
+                        st["m"]["sources"] = trace_findings(
+                            page, url, state_findings(name, viewports[w], st["m"], w, direction, args.scheme))
             except StepFailed as exc:
                 console.append(f"state {name} at {w}: {exc}")
             except Exception as exc:  # noqa: BLE001
@@ -2326,6 +2376,7 @@ def _check_setup(args, schemes: Sequence[Optional[str]]) -> None:
 
 def cmd_capture(args) -> int:
     direction, references = _context_inputs(args)
+    args.direction_contract = direction  # capture traces direction findings to their rules on the live page
     accepted = load_accepted(args.accepted)  # before the browser starts: a typo found after the capture wastes it
     widths = [int(w) for w in args.widths.split(",")]
     seen: List[Tuple[str, int]] = []
@@ -2387,6 +2438,394 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str], accepted: Optio
           + (f", {off} direction aspect(s) off" if off is not None else "")
           + (f" at {ev['widths'][0]} and {narrower} more at narrower widths" if narrower else "") + ".")
     return 2 if (ev.get("accepted") or {}).get("refused") else 0  # as check does: the decisions file is wrong
+
+
+# ---- where a value comes from: the rule, file and line that set it ---------------------------------------------------
+
+# A finding that names one element's style records what to trace: the element (its measure.js ref) and a property
+# family. Capture traces it on the live page, at that width or in that state, through the DevTools protocol, which
+# reports the cascade as the browser resolved it. Nothing here guesses: a winner that does not reproduce the computed
+# value is recorded as not traced.
+TRACE_FAMILIES: Dict[str, Tuple[str, ...]] = {
+    "border-radius": ("border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"),
+    "border-color": ("border-top-color", "border-right-color", "border-bottom-color", "border-left-color"),
+    "box-shadow": ("box-shadow",), "text-shadow": ("text-shadow",), "filter": ("filter",), "color": ("color",),
+    "background-color": ("background-color",), "background-image": ("background-image",),
+}
+# The declarations that can set each longhand (physical, then logical for horizontal, left-to-right text).
+_SETTERS: Dict[str, Tuple[str, ...]] = {
+    "border-top-left-radius": ("border-radius", "border-top-left-radius", "border-start-start-radius"),
+    "border-top-right-radius": ("border-radius", "border-top-right-radius", "border-start-end-radius"),
+    "border-bottom-right-radius": ("border-radius", "border-bottom-right-radius", "border-end-end-radius"),
+    "border-bottom-left-radius": ("border-radius", "border-bottom-left-radius", "border-end-start-radius"),
+    "border-top-color": ("border", "border-color", "border-top", "border-top-color", "border-block", "border-block-color",
+                         "border-block-start", "border-block-start-color"),
+    "border-right-color": ("border", "border-color", "border-right", "border-right-color", "border-inline", "border-inline-color",
+                           "border-inline-end", "border-inline-end-color"),
+    "border-bottom-color": ("border", "border-color", "border-bottom", "border-bottom-color", "border-block", "border-block-color",
+                            "border-block-end", "border-block-end-color"),
+    "border-left-color": ("border", "border-color", "border-left", "border-left-color", "border-inline", "border-inline-color",
+                          "border-inline-start", "border-inline-start-color"),
+    "box-shadow": ("box-shadow",), "text-shadow": ("text-shadow",), "filter": ("filter",), "color": ("color",),
+    "background-color": ("background", "background-color"), "background-image": ("background", "background-image"),
+}
+MINIFIED_COL = 100  # a declaration this far along its line is in minified CSS; its column is recorded too
+TRACE_MAX = 40  # elements traced per width or state: each costs a protocol round trip (about 25 ms on a large site)
+MAP_MAX_BYTES = 5 * 1024 * 1024
+_VAR = re.compile(r"var\(\s*(--[A-Za-z0-9_-]+)")
+_B64 = {c: i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")}
+
+# In the page: the element a ref names, the longhand to judge, and what a declared value computes to on that element
+# (a probe child inherits its custom properties and font size, so var() and em resolve as they did for the element).
+TRACE_JS = """([ref, up, longhands, declared]) => {
+  let el = (window.__atelierRefs || [])[ref];
+  for (let i = 0; el && i < up; i++) el = el.parentElement;
+  if (!el) return null;
+  const cs = getComputedStyle(el);
+  const out = {computed: {}, resolved: null, vars: {}};
+  for (const p of longhands) out.computed[p] = cs.getPropertyValue(p);
+  out.borders = ["top", "right", "bottom", "left"].map(s => parseFloat(cs.getPropertyValue("border-" + s + "-width")) || 0);
+  if (declared) {
+    const probe = document.createElement("atelier-probe");
+    probe.style.setProperty(declared[0], declared[1]);
+    el.appendChild(probe);
+    out.resolved = getComputedStyle(probe).getPropertyValue(declared[2]);
+    probe.remove();
+  }
+  for (const v of (declared && declared[3]) || []) out.vars[v] = cs.getPropertyValue(v).trim();
+  return out;
+}"""
+
+
+def trace_hint(f: Dict, ref, family: str) -> Dict:
+    """Record on a finding what capture should trace; returns the finding."""
+    if isinstance(ref, int) and family in TRACE_FAMILIES:
+        f["trace"] = {"ref": ref, "family": family}
+    return f
+
+
+def _vlq(segment: str) -> List[int]:
+    out, value, shift = [], 0, 0
+    for ch in segment:
+        d = _B64[ch]
+        value += (d & 31) << shift
+        if d & 32:
+            shift += 5
+            continue
+        out.append(-(value >> 1) if value & 1 else value >> 1)
+        value, shift = 0, 0
+    return out
+
+
+def map_lookup(smap: Dict, line: int, col: int) -> Optional[Tuple[str, int, int]]:
+    """Source map v3: the original (source, line, column), all 0-based, for a generated position; None when unmapped."""
+    mappings = smap.get("mappings")
+    sources = smap.get("sources") or []
+    if not isinstance(mappings, str):
+        return None
+    src = oline = ocol = 0
+    best = None
+    for gl, text in enumerate(mappings.split(";")):
+        gcol = 0
+        for seg in text.split(",") if text else []:
+            try:
+                v = _vlq(seg)
+            except KeyError:
+                return None
+            if not v:
+                continue
+            gcol += v[0]
+            if len(v) >= 4:
+                src, oline, ocol = src + v[1], oline + v[2], ocol + v[3]
+            if gl == line and gcol <= col and len(v) >= 4:
+                best = (src, oline, ocol)
+        if gl >= line:
+            break
+    if best is None or not 0 <= best[0] < len(sources) or not isinstance(sources[best[0]], str):
+        return None
+    root = smap.get("sourceRoot") if isinstance(smap.get("sourceRoot"), str) else ""
+    return (root + sources[best[0]] if root and not sources[best[0]].startswith(("/", "http", "webpack:")) else sources[best[0]],
+            best[1], best[2])
+
+
+def project_path(path_or_url: str, target: str) -> str:
+    """A source as evidence names it: never an absolute path from this machine, never a query. A file under the working
+    folder is relative to it; an address on the target's own site is its path; anything else is the bare address or the
+    last two parts of the path."""
+    text = one_line(path_or_url)
+    text = re.sub(r"^webpack://[^/]*/", "", text)
+    u = urllib.parse.urlsplit(text)
+    if u.scheme in ("http", "https"):
+        t = urllib.parse.urlsplit(target)
+        return u.path or "/" if (u.scheme, u.netloc) == (t.scheme, t.netloc) else _bare(text).split("?")[0]
+    if u.scheme == "file":
+        text = urllib.parse.unquote(u.path)
+    elif u.scheme:  # data:, about:, chrome: and the like name no file
+        return u.scheme + ":"
+    text = text.split("?")[0]
+    if text.startswith("/"):
+        try:
+            return Path(text).resolve().relative_to(Path.cwd().resolve()).as_posix()
+        except ValueError:
+            parts = [x for x in text.split("/") if x]
+            if urllib.parse.urlsplit(target).scheme in ("http", "https") and not Path(text).exists():
+                return text  # a path on the dev server (/src/App.css), not a file of this machine
+            return "…/" + "/".join(parts[-2:])
+    return re.sub(r"^(\./)+", "", text)
+
+
+def _fetch_map(page, sheet_url: str, map_url: str) -> Tuple[Optional[Dict], Optional[str]]:
+    """A stylesheet's source map: a data: URI, or http(s) on the stylesheet's own origin, at most 5 MB. Anything else is
+    refused, so a page cannot point the capture at an internal address or a local file."""
+    import base64
+    full = urllib.parse.urljoin(sheet_url, map_url)
+    try:
+        if full.startswith("data:"):
+            head, _, body = full.partition(",")
+            raw = base64.b64decode(body) if head.endswith(";base64") else urllib.parse.unquote_to_bytes(body)
+        else:
+            m, s = urllib.parse.urlsplit(full), urllib.parse.urlsplit(sheet_url)
+            if m.scheme not in ("http", "https") or (m.scheme, m.netloc) != (s.scheme, s.netloc):
+                return None, "its source map is not on the stylesheet's own site, so it was not read"
+            r = page.context.request.get(full, timeout=5000, max_redirects=0)
+            if not r.ok:
+                return None, f"its source map answered HTTP {r.status}"
+            raw = r.body()
+        if len(raw) > MAP_MAX_BYTES:
+            return None, "its source map is over 5 MB, so it was not read"
+        data = json.loads(raw.decode("utf-8"))
+        return (data, None) if isinstance(data, dict) and isinstance(data.get("mappings"), str) else (None, "its source map is not a v3 map")
+    except Exception as exc:  # noqa: BLE001 - a map that cannot be read only means no original line
+        return None, f"its source map could not be read ({type(exc).__name__})"
+
+
+class Tracer:
+    """Traces findings' styles to the declarations that set them, on one live page (one width or one state)."""
+
+    def __init__(self, page, target: str):
+        self.page, self.target = page, target
+        self.cdp = page.context.new_cdp_session(page)
+        self.sheets: Dict[str, Dict] = {}
+        self.cdp.on("CSS.styleSheetAdded", lambda e: self.sheets.__setitem__(e["header"]["styleSheetId"], e["header"]))
+        self.cdp.send("DOM.enable")
+        self.cdp.send("CSS.enable")  # reports every existing stylesheet before it returns
+        self.cdp.send("DOM.getDocument", {"depth": 0})
+        self.maps: Dict[str, Tuple[Optional[Dict], Optional[str]]] = {}
+
+    def close(self) -> None:
+        try:
+            self.cdp.detach()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _node(self, ref: int) -> Optional[int]:
+        obj = self.cdp.send("Runtime.evaluate", {"expression": f"(window.__atelierRefs || [])[{int(ref)}]"})["result"]
+        if not obj.get("objectId"):
+            return None
+        return self.cdp.send("DOM.requestNode", {"objectId": obj["objectId"]}).get("nodeId") or None
+
+    def _location(self, rule: Optional[Dict], decl: Dict, important: bool) -> Dict:
+        loc: Dict = {"declared": one_line(f"{decl['name']}: {decl['value']}")[:160], "important": important}
+        if rule is None:
+            return dict(loc, selector="style attribute", origin="style attribute")
+        loc["selector"] = one_line(rule["selectorList"]["text"])[:160]
+        if rule.get("origin") == "user-agent":
+            return dict(loc, origin="browser default")
+        header = self.sheets.get(rule.get("styleSheetId") or "", {})
+        rng = decl.get("range") or (rule.get("style") or {}).get("range") or {}
+        line0, col0 = rng.get("startLine", 0), rng.get("startColumn", 0)
+        url = header.get("sourceURL") or ""
+        if header.get("isConstructed"):
+            return dict(loc, origin="script-built stylesheet")
+        loc["origin"] = "stylesheet"
+        if header.get("sourceMapURL"):  # an external map, or one inline in the CSS (Vite's dev server writes those)
+            key = header["styleSheetId"]
+            if key not in self.maps:
+                self.maps[key] = _fetch_map(self.page, url or self.target, header["sourceMapURL"])
+            smap, why = self.maps[key]
+            hit = map_lookup(smap, line0, col0) if smap else None
+            if hit:
+                original = urllib.parse.urljoin(urllib.parse.urljoin(url or self.target, header["sourceMapURL"]), hit[0]) \
+                    if not hit[0].startswith(("/", "webpack:")) and "://" not in hit[0] else hit[0]
+                return dict(loc, file=project_path(original, self.target), line=hit[1] + 1, mapped=True)
+            if why:
+                loc["note"] = why
+        dev_id = self._dev_id(header)
+        if dev_id:  # Vite's dev server names the file each <style> it injects came from
+            return dict(loc, file=project_path(dev_id, self.target), line=line0 + 1, served=True)
+        if header.get("isInline"):
+            return dict(loc, file=project_path(url or self.target, self.target), line=header.get("startLine", 0) + line0 + 1)
+        if not url:  # a <style> element a script added, with nothing naming its file
+            return dict(loc, origin="script-built stylesheet")
+        # A minified bundle is a few long lines: the column is what finds the rule there.
+        return dict(loc, file=project_path(url, self.target), line=line0 + 1, **({"column": col0 + 1} if col0 >= MINIFIED_COL else {}))
+
+    def _dev_id(self, header: Dict) -> Optional[str]:
+        owner = header.get("ownerNode")
+        if not owner:
+            return None
+        try:
+            attrs = self.cdp.send("DOM.describeNode", {"backendNodeId": owner})["node"].get("attributes") or []
+        except Exception:  # noqa: BLE001
+            return None
+        pairs = dict(zip(attrs[::2], attrs[1::2]))
+        return pairs.get("data-vite-dev-id")
+
+    @staticmethod
+    def _winner(matched: Dict, names: Sequence[str]) -> Optional[Tuple[Optional[Dict], Dict, bool]]:
+        """The declaration the cascade picked among the rules matching one element: rules arrive lowest precedence
+        first (layers and source order included), the style attribute beats them, !important beats all that, and an
+        important style attribute beats everything. Layered important rules reverse layer order."""
+        normal: List[Tuple[Optional[Dict], Dict]] = []
+        important: List[Tuple[Optional[Dict], Dict]] = []
+        for r in matched.get("matchedCSSRules") or []:
+            ua = r["rule"].get("origin") == "user-agent"  # the browser's own rules carry no source range
+            for d in (r["rule"].get("style") or {}).get("cssProperties") or []:
+                if ("range" in d or ua) and d.get("name") in names and d.get("parsedOk", True) and not d.get("disabled"):
+                    (important if d.get("important") else normal).append((r["rule"], d))
+        inline_imp = None
+        for d in (matched.get("inlineStyle") or {}).get("cssProperties") or []:
+            if "range" in d and d.get("name") in names and d.get("parsedOk", True) and not d.get("disabled"):
+                if d.get("important"):
+                    inline_imp = (None, d)
+                else:
+                    normal.append((None, d))
+        if inline_imp:
+            return inline_imp[0], inline_imp[1], True
+        if important:
+            layered = [x for x in important if x[0].get("layers")]
+            pick = layered[0] if layered else important[-1]
+            return pick[0], pick[1], True
+        if normal:
+            return normal[-1][0], normal[-1][1], False
+        return None
+
+    def trace(self, ref: int, family: str) -> Dict:
+        longhands = TRACE_FAMILIES[family]
+        try:
+            node = self._node(ref)
+            if not node:
+                return {"traced": False, "why": "the element was gone"}
+            matched = self.cdp.send("CSS.getMatchedStylesForNode", {"nodeId": node})
+            probe = self.page.evaluate(TRACE_JS, [ref, 0, list(longhands), None])
+            if probe is None:
+                return {"traced": False, "why": "the element was gone"}
+            comp = probe["computed"]
+            if family == "border-radius":
+                longhand = max(longhands, key=lambda p: _px(comp.get(p)))
+            elif family == "border-color":
+                longhand = longhands[max(range(4), key=lambda i: probe["borders"][i])]
+            else:
+                longhand = longhands[0]
+            names = _SETTERS[longhand]
+            found = self._winner(matched, names)
+            up = 0
+            if found is None and family == "color":  # inherited: the nearest ancestor that sets it
+                for up, inh in enumerate(matched.get("inherited") or [], 1):
+                    found = self._winner(inh, names)
+                    if found:
+                        break
+            if found is None:
+                return {"traced": False, "why": "no rule sets it (an initial value)"}
+            rule, decl, important = found
+            value = re.sub(r"\s*!\s*important\s*$", "", decl["value"])
+            vars_ = _VAR.findall(value)
+            check = self.page.evaluate(TRACE_JS, [ref, up, list(longhands), [decl["name"], value, longhand, vars_]])
+            # The winner must reproduce what the element shows; if not, say so rather than point at the wrong line.
+            if check is None or check["resolved"] != comp.get(longhand):
+                return {"traced": False, "why": "the rule found does not reproduce the rendered value"}
+            out = dict(self._location(rule, decl, important), traced=True, property=longhand)
+            if up:
+                out["inherited"] = up
+            tokens = []
+            for v in vars_[:3]:
+                tokens.append(dict(self._token(node, v), name=v, value=one_line(check["vars"].get(v, ""))[:80]))
+            if tokens:
+                out["tokens"] = tokens
+            return out
+        except Exception as exc:  # noqa: BLE001 - tracing explains a finding; it must never lose the capture
+            return {"traced": False, "why": f"tracing failed ({type(exc).__name__})"}
+
+    def _token(self, node: int, name: str) -> Dict:
+        """Where a custom property is defined for this element: its own rules, then its ancestors' (custom properties inherit)."""
+        matched = self.cdp.send("CSS.getMatchedStylesForNode", {"nodeId": node})
+        for entry in [matched] + list(matched.get("inherited") or []):
+            found = self._winner(entry, (name,))
+            if found:
+                rule, decl, important = found
+                loc = self._location(rule, decl, important)
+                return {k: loc[k] for k in ("selector", "file", "line", "origin", "mapped", "served") if k in loc}
+        return {"origin": "not defined (the fallback applies)"}
+
+
+def _px(value) -> float:
+    try:
+        return float(str(value).split("px")[0].split()[0])
+    except (ValueError, IndexError):
+        return 0.0
+
+
+def trace_findings(page, target: str, findings: Iterable[Dict], limit: int = TRACE_MAX) -> Dict[str, Dict]:
+    """Trace every distinct element and family the findings name, on the live page. Keyed "ref|family"."""
+    wanted: List[Tuple[int, str]] = []
+    for f in findings:
+        t = f.get("trace")
+        if t and (t["ref"], t["family"]) not in wanted:
+            wanted.append((t["ref"], t["family"]))
+    if not wanted:
+        return {}
+    out: Dict[str, Dict] = {}
+    tracer = None
+    try:
+        tracer = Tracer(page, target)
+        for i, (ref, family) in enumerate(wanted):
+            out[f"{ref}|{family}"] = tracer.trace(ref, family) if i < limit else \
+                {"traced": False, "why": f"over the {limit} elements traced per capture"}
+    except Exception as exc:  # noqa: BLE001
+        for ref, family in wanted:
+            out.setdefault(f"{ref}|{family}", {"traced": False, "why": f"tracing was unavailable ({type(exc).__name__})"})
+    finally:
+        if tracer:
+            tracer.close()
+    return out
+
+
+def attach_sources(findings: List[Dict], m: Optional[Dict]) -> None:
+    """Give each finding the trace capture recorded for its element; the hint itself never reaches evidence."""
+    sources = (m or {}).get("sources") or {}
+    for f in findings:
+        t = f.pop("trace", None)
+        if t and "source" not in f:
+            src = sources.get(f"{t['ref']}|{t['family']}")
+            if src:
+                f["source"] = src
+
+
+def describe_source(src: Optional[Dict]) -> str:
+    """One line for evidence.md: where the value comes from, or why that is unknown."""
+    if not src:
+        return ""
+    if not src.get("traced"):
+        return f"not traced: {src.get('why', 'unknown')}"
+    where = ""
+    if src.get("file"):
+        where = f" in {src['file']}" + (f":{src['line']}" if src.get("line") else "") + (f":{src['column']}" if src.get("column") else "")
+    origin = src.get("origin")
+    head = (f"`{src['selector']}`{where}" if origin == "stylesheet" else
+            "the element's style attribute" if origin == "style attribute" else
+            f"the browser's default (`{src['selector']}`)" if origin == "browser default" else
+            f"`{src['selector']}` in a stylesheet the page's scripts built")
+    text = f"{head}: `{src.get('declared', '')}`"
+    if src.get("inherited"):
+        text += f", inherited from {src['inherited']} level(s) up"
+    for t in src.get("tokens") or []:
+        tw = f" in {t['file']}" + (f":{t['line']}" if t.get("line") else "") if t.get("file") else ""
+        text += f"; {t['name']} = {t.get('value', '')}, from `{t.get('selector', '?')}`{tw}" if t.get("selector") else f"; {t['name']}: {t.get('origin')}"
+    if src.get("served"):
+        text += " (line in the CSS the dev server served; a source map gives the original line)"
+    if src.get("note"):
+        text += f" ({src['note']})"
+    return one_line(text)
 
 
 # ---- accepted findings and the gate --------------------------------------------------------------------------------
@@ -2521,6 +2960,25 @@ def gh_property(text: str) -> str:
     return gh_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
+def annotation_place(src: Dict) -> str:
+    """file= and line= for an annotation, so it lands on the line that set the value: only for a file that exists in
+    the working folder (the repository, in CI). A dev server's path (/src/App.css) is tried relative to it too."""
+    path = (src or {}).get("file")
+    if not src or not src.get("traced") or not path or path.startswith(("…", "http:", "https:")):
+        return ""
+    rel = path.lstrip("/")
+    try:
+        here = Path.cwd().resolve()
+        target = (here / rel).resolve()
+        target.relative_to(here)
+    except (ValueError, OSError):
+        return ""
+    if not target.is_file():
+        return ""
+    line = src.get("line") if isinstance(src.get("line"), int) and not src.get("served") else None
+    return f"file={gh_property(rel)}," + (f"line={line}," if line else "")
+
+
 GH_ANNOTATIONS = 10  # GitHub shows at most 10 error annotations per step
 SUMMARY_ROWS = 200  # the step summary has a size limit (1 MiB); a long table helps no one anyway
 
@@ -2598,7 +3056,10 @@ def _check(args) -> int:
     if args.format == "github":
         for f in failing[:GH_ANNOTATIONS]:
             where = f"{f['where']}" + (f" at {', '.join(map(str, f['widths']))}" if f.get("widths") else "")
-            print(f"::error title={gh_property('atelier ' + f['check'])}::{gh_data(f['what'] + ' (' + where + ')')}")
+            src = f.get("source") or {}
+            set_by = describe_source(src) if src else ""
+            print(f"::error {annotation_place(src)}title={gh_property('atelier ' + f['check'])}::"
+                  + gh_data(f['what'] + ' (' + where + ')' + (f'; set by {set_by}' if src.get('traced') else '')))
         if len(failing) > GH_ANNOTATIONS:
             print(f"::notice::{gh_data(f'{len(failing) - GH_ANNOTATIONS} more failing finding(s) in the step summary')}")
         for n in notes:
@@ -3631,6 +4092,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--pseudo-locale", action="store_true", help="also capture with text lengthened and accented")
     c.add_argument("--no-reduced-motion", action="store_true")
     c.add_argument("--compare", help="a previous evidence.json: report resolved, new and persisting findings")
+    c.add_argument("--no-trace", action="store_true",
+                   help="do not trace findings to the CSS rule, file and line that set each value")
     c.add_argument("--vision", action="store_true", help="also capture the first viewport under simulated colour-vision deficiencies")
     c.add_argument("--scheme", choices=SCHEMES, help="emulate prefers-color-scheme; the direction's overrides for it apply")
     c.set_defaults(func=cmd_capture)

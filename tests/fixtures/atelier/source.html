@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Source fixture</title>
+<link rel="stylesheet" href="styles/source.css">
+<link rel="stylesheet" href="styles/cards.css">
+<link rel="stylesheet" href="styles/refuse.css">
+<link rel="stylesheet" href="styles/min.css">
+<style data-vite-dev-id="{{DEV_ID}}">
+.badge { border-radius: 6px; }
+</style>
+<style>
+.inline-sheet { border-radius: 5px; }
+</style>
+</head>
+<body>
+<h1>Where values come from</h1>
+<p class="card featured r">A featured card: its radius is a Sass variable.</p>
+<p class="note">A note with a shadow.</p>
+<p class="tok r">A card whose radius is a token.</p>
+<p class="lay r">Layered.</p>
+<p class="imp x r">Important beats a later rule.</p>
+<p class="long y r">One corner set by a longhand.</p>
+<p class="r" style="border-radius: 8px">Set by its style attribute.</p>
+<p class="inl2 r" style="border-radius: 10px !important">An important style attribute beats an important rule.</p>
+<p>A dot <span class="dot"></span> too small to count as a fill.</p>
+<p class="frame">A pink frame, the colour of the dot above.</p>
+<p class="bg">A fill set by the background shorthand.</p>
+<p class="bd">A border set by the border shorthand.</p>
+<section class="muted-zone"><div><p>Grey text inherited from two levels up.</p></div></section>
+<p class="corner z r">One corner set by a later longhand, not the top left.</p>
+<p class="anim r">Rounded by an animation.</p>
+<p class="mq r">Rounded only on narrow screens.</p>
+<p class="badge r">A badge from a dev server's injected style.</p>
+<p class="inline-sheet r">From an inline style element.</p>
+<p class="glow">Glowing text.</p>
+<p class="refused r">A stylesheet whose map points at a local file.</p>
+<p class="chip r">From a style a script added, naming its file.</p>
+<p class="loose r">From a style a script added, naming nothing.</p>
+<p class="mini r">From a minified stylesheet.</p>
+<p class="built r">From a stylesheet a script built.</p>
+<p><mark>Marked</mark> by the browser's default.</p>
+<button id="open" onclick="document.querySelector('.drawer').hidden = false">Open</button>
+<div class="drawer r" hidden>A drawer a state opens.</div>
+<script>
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(".built { border-radius: 18px; }");
+  document.adoptedStyleSheets = [sheet];
+  // As Vite's dev server does: a <style> added by a script, naming the file it came from.
+  const vite = document.createElement("style");
+  vite.setAttribute("data-vite-dev-id", "{{DEV_ID2}}");
+  vite.textContent = "\n.chip { border-radius: 21px; }\n";
+  document.head.appendChild(vite);
+  // And one naming nothing.
+  const loose = document.createElement("style");
+  loose.textContent = ".loose { border-radius: 22px; }";
+  document.head.appendChild(loose);
+</script>
+</body>
+</html>
