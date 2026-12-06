@@ -39,14 +39,14 @@ None records why a specific measured design finding is accepted, refuses to acce
 
 ## Acceptance
 
-- [ ] An accepted direction finding is listed under "Accepted" with its reason and is not counted as open; `--compare` keys are unchanged.
-- [ ] An acceptance of a contrast finding, of a state's contrast finding and of a pseudo-locale overflow is refused and named; the findings stay open.
-- [ ] An expired acceptance reopens its finding; a stale one is listed.
-- [ ] An `accepted.json` with a missing reason, an unknown field, a duplicate key and a bad date lists all four.
-- [ ] `check` exits 0 when every measured finding is accepted or in the baseline, 1 for a new measured finding (naming only it), 2 for a missing file or a broken `accepted.json`, and 2 when an accessibility finding is accepted.
-- [ ] Uncertain findings never fail; runtime findings fail only with `--runtime`.
-- [ ] `--format github` escapes `%`, newlines and `:`/`,` in properties, caps error annotations at 10, and writes the rest to the step summary.
-- [ ] Two captures on different ports give the same keys, failed requests included.
-- [ ] The dossier shows accepted findings with their reasons, and they are not "still open".
-- [ ] Each mechanism fails a test when removed.
-- [ ] A real site: capture, write a baseline, capture again, `check` exits 0.
+- [x] An accepted direction finding is listed under "Accepted" with its reason and is not counted as open; `--compare` keys are unchanged.
+- [x] An acceptance of a contrast finding, of a state's contrast finding, of a pseudo-locale overflow and of a missing alt is refused and named; the findings stay open (unit tests on findings shaped as capture writes them).
+- [x] An expired acceptance reopens its finding; a stale one is listed.
+- [x] An `accepted.json` with a missing reason, an unknown field, a duplicate key and a bad date lists all four.
+- [x] `check` exits 0 when every measured finding is accepted or in the baseline, 1 for a new measured finding (naming only it), 2 for a missing file or a broken `accepted.json`, and 2 when an accessibility finding is accepted.
+- [x] Uncertain findings never fail; runtime findings fail only with `--runtime`.
+- [x] `--format github` escapes `%`, newlines and `:`/`,` in properties, caps error annotations at 10, and writes the rest to the step summary.
+- [x] Two captures on different ports give the same keys, failed requests included.
+- [x] The dossier shows accepted findings with their reasons, and they are not "still open".
+- [x] Each mechanism fails a test when removed.
+- [x] A real site: capture, write a baseline, capture again, `check` exits 0.

@@ -5,6 +5,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- `atelier` 0.8.0, accepted findings and a CI gate. Design and research: `docs/superpowers/specs/2026-12-06-atelier-accepted-and-gate.md`; tests: `tests/test_atelier_gate.py`; validation: `docs/atelier/VALIDATION.md`.
+  - `review/accepted.json` records a measured finding left on purpose: its exact key, the reason, and an optional end date. `--accepted` on `capture` and `report` moves it to an "Accepted" section of evidence.md; evidence.json keeps every finding, so keys and `--compare` are unchanged. The dossier shows the same.
+  - Accessibility findings (contrast, target size, names, focus, headings, lang, sideways scrolling, reduced motion, missing alt) cannot be accepted, in a state or a pseudo-locale pass too. Expired and stale acceptances are named.
+  - `atelier.py check evidence.json`: exit 0 clean, 1 on an open measured finding, 2 on broken input. Uncertain findings never fail; runtime findings only with `--runtime`. `--write-baseline` and `--baseline` let a gate start on a product with known findings. `--format github` writes escaped error annotations (at most 10) and a step summary.
+  - New `references/ci.md`, with an example GitHub Actions job.
 - `atelier` 0.7.0, loading, empty and error states. Design and research: `docs/superpowers/specs/2026-12-06-atelier-network-states.md`; tests: `tests/test_atelier_network.py` (a fixture that fetches its list after load, with a planted defect in its skeleton, empty message, error banner and offline note, an error it throws on 500, and an offline-first variant whose service worker answers the API).
   - A state in the `--states` file can carry `network` rules: a URL glob, an optional method, and `hold` (loading), `fail` (network error) or `respond` (a status with JSON or text: empty, server error). `"offline": true` takes the browser offline after the load. Steps become optional.
   - Rules touch only `fetch` and XHR requests, on the state's own browser context, with service workers blocked so a worker cannot answer around them.
@@ -51,6 +56,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped; `capture` keeps the state's latest-capture line current.
 
 ### Fixed
+- `atelier`: a failed request on the page's own site is named by its path, so its runtime key is the same on any port or host. Its `--compare` key changes once.
 - `atelier`: custom properties are now read from the computed style as well, so pages whose CSS the browser will not expose (cross-origin stylesheets, `file://` pages) get token adherence and contract token checks instead of skipping them.
 
 ## [0.8.0] - 2026-12-05
