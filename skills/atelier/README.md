@@ -45,6 +45,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `capture … --scheme dark [--dark-class dark]` | The page in its dark theme, checked against the contract's dark colours; class- and storage-switched themes included |
 | `capture … --state "390:menu=click:button.menu"` | The page with a menu, dialog, hover or focus state open, measured: only what the state adds (contrast, budgets, radii, shadows) is reported |
 | `capture … --states review/states.json` | States that take several steps (fill and submit a form, open a submenu, press a shortcut, wait for a result), measured the same way; client-side routes are measured too, and typed values are never written down |
+| `network` rules in the states file | Loading, empty and error states: hold, fail or answer the page's API requests, or go offline, and measure what the product shows |
 | `dossier review` | One offline HTML record of the run: direction, brief, every pass with what it fixed, what is still open, conformance first against last, states, surveys, references and captures |
 | `survey <url> --routes /pricing /settings [--discover]` | Several routes of one product: type-size and button-style budgets across routes, findings seen on many routes, an inventory of one-offs, sign-in walls (`--storage-state` to survey signed in) |
 | `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |

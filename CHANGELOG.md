@@ -5,6 +5,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- `atelier` 0.7.0, loading, empty and error states. Design and research: `docs/superpowers/specs/2026-12-06-atelier-network-states.md`; tests: `tests/test_atelier_network.py` (a fixture that fetches its list after load, with a planted defect in its skeleton, empty message, error banner and offline note, an error it throws on 500, and an offline-first variant whose service worker answers the API).
+  - A state in the `--states` file can carry `network` rules: a URL glob, an optional method, and `hold` (loading), `fail` (network error) or `respond` (a status with JSON or text: empty, server error). `"offline": true` takes the browser offline after the load. Steps become optional.
+  - Rules touch only `fetch` and XHR requests, on the state's own browser context, with service workers blocked so a worker cannot answer around them.
+  - Capture waits for every rule to meet a request; a rule that matched nothing is noted on the state. The failed requests a state caused are not runtime findings; an error the app throws in response is. Bodies are never recorded.
 - `atelier` 0.6.0, states in several steps and the contract at every width. Design and research: `docs/superpowers/specs/2026-12-06-atelier-flows-and-widths.md`; tests: `tests/test_atelier_flows.py` (a fixture with a late form error that echoes what was typed, a nested menu, a keyboard-opened search, a pushState route and a mobile-only radius and shadow under a fluid type scale).
   - `capture --states FILE` runs states of several steps: click, hover, focus, fill, select, check, press and wait. The whole file is checked before the browser starts; a failed step is named and its state is not measured; `--state` is a one-step state with the same evidence.
   - A state that changes the URL without loading a page (a client-side route) is measured and labelled; one that loads another page is noted, as before. This is judged by the document, not the URL.

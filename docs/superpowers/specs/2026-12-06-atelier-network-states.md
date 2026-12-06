@@ -47,14 +47,14 @@ Playwright's own documentation notes that requests a service worker answers are 
 
 ## Acceptance
 
-- [ ] A states file with a rule missing `match`, a rule with both `hold` and `fail`, a `respond` with a status of 700, a `respond` with both `json` and `body`, an unknown rule key, and a state with neither steps nor network exits before the browser starts, listing all six.
-- [ ] A held request shows the fixture's skeleton; the skeleton's planted defect is reported as `state|loading|…`, and nothing the loaded page has.
-- [ ] An empty answer shows the empty message, with its planted defect.
-- [ ] A 500 answer shows the error banner with its planted defect; the HTTP 500 is not a runtime finding; the error the app throws on 500 is.
-- [ ] A failed request (`fail`) and `offline` each reach their error states.
-- [ ] A rule that matches nothing is noted on the state.
-- [ ] The base page and the other states are unaffected by any state's rules.
-- [ ] A rule on the page's own address, a script or a stylesheet leaves it alone.
-- [ ] Response bodies appear in no written file.
-- [ ] Each fix fails its test when removed.
-- [ ] A real site, read-only by nature (matched requests never reach the server): a search's request held and failed after typing a query, confirmed from the screenshots.
+- [x] A states file with a rule missing `match`, a rule with both `hold` and `fail`, a `respond` with a status of 700, a `respond` with both `json` and `body`, an unknown rule key, and a state with neither steps nor network exits before the browser starts, listing all six.
+- [x] A held request shows the fixture's skeleton; the skeleton's planted defect is reported as `state|loading|…`, and nothing the loaded page has.
+- [x] An empty answer shows the empty message, with its planted defect.
+- [x] A 500 answer shows the error banner with its planted defect; the HTTP 500 is not a runtime finding; the error the app throws on 500 is.
+- [x] A failed request (`fail`) and `offline` each reach their error states.
+- [x] A rule that matches nothing is noted on the state.
+- [x] The base page and the other states are unaffected by any state's rules.
+- [x] A rule on the page's own address, a script or a stylesheet leaves it alone.
+- [x] Response bodies appear in no written file.
+- [x] Each fix fails its test when removed.
+- [x] A real site, read-only by nature (matched requests never reach the server): a search's request held and failed after typing a query, confirmed from the screenshots.

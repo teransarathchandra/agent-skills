@@ -226,6 +226,25 @@ The direction board, with a deliberately failing third palette:
 - The contract at narrower widths on a real site with a direction; it was tested on the fixture and with synthetic measurements.
 - Loading and empty states, which need request control or data.
 
+## 0.7.0: loading, empty and error states
+
+| Check | Result |
+|---|---|
+| `data.html` over a local server (fetches `/api/moorings.json` 150 ms after load) against `states-direction.json`, ten states in one file | Loaded page: clean. Held: its skeleton (6px radius, off-token grey), matched 1. Empty `[]`: the empty message's 16px radius. 500 text, 503 JSON after a click and a wait, and a failed request: the error banner's shadow. Offline: the offline note's 10px radius. Runtime findings: only the two errors the app throws on 500 and 503; no "HTTP 500" and no "Failed to load resource" |
+| A rule with the wrong method, and rules on the page's own address and its stylesheet | Matched 0, each noted; the page loaded with its styles and nothing new was measured |
+| A refresh that fetches a second after its click, held | Matched 1 and the skeleton measured: the capture waited for the request, not only for the click |
+| An offline-first variant whose service worker answers the API | Rule matched 1 and the skeleton showed. With workers allowed, the rule matched 0 and the normal list showed: the reason for blocking them |
+| Response bodies (a 500 body and a JSON error) | In no written file |
+| Each mechanism removed in turn (console and HTTP suppression, the fetch-and-XHR filter, waiting for matches, offline, service-worker blocking) | A test fails for each |
+| Playwright probe: closing a context with a held request | Immediate; held routes are still released before the context closes |
+| Real site, read-only by nature: react.dev search, Algolia's query request held, then failed | Held: the modal shows its spinner beside the typed query, with "No recent searches" below. Failed (4 attempts, all matched): the modal says "No results for "useState"" instead of an error, and Algolia throws an uncaught "Unreachable hosts" error, reported as a runtime finding. A failed search reading as an empty one is the kind of defect these states exist to show |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.7.0)
+
+- A signed-in app's data states; nothing was submitted anywhere.
+- GraphQL endpoints, WebSockets and server-sent events (deferred).
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.
