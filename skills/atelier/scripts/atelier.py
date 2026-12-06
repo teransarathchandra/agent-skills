@@ -3310,12 +3310,18 @@ def render_dossier(run: Dict, out: Path) -> str:
             parts.append(f"<h3>Also open in {e(v['name'])}</h3>" + ("<table><tr><th>Check</th><th>Finding</th><th>Where</th></tr>"
                          + "".join(f"<tr><td>{e(f['check'])}</td><td>{e(f['what'])}</td><td><code>{e(f.get('where', ''))}</code></td></tr>" for f in vm)
                          + "</table>" if vm else "<p class=\"ok\">No measured finding is open.</p>"))
-        if decided["accepted"]:
-            parts.append(f"<h2>Accepted in {e(last['name'])} ({len(decided['accepted'])})</h2>"
+        # Every decision that applies to this pass, its scheme variants included, once, with the captures it applies to.
+        accepted: Dict[str, Tuple[Dict, List[str]]] = {}
+        for name, x in [(last["name"], last["ev"])] + [(v["name"], v["ev"]) for v in last["variants"]]:
+            for a in (x.get("accepted") or {}).get("accepted", []):
+                accepted.setdefault(a["key"], (a, []))[1].append(name)
+        if accepted:
+            parts.append(f"<h2>Accepted in {e(last['name'])} ({len(accepted)})</h2>"
                          "<p class=\"note\">Left on purpose; the reason is recorded in accepted.json.</p>"
-                         "<table><tr><th>Check</th><th>Finding</th><th>Reason</th><th>Until</th></tr>"
+                         "<table><tr><th>Check</th><th>Finding</th><th>Reason</th><th>Until</th><th>In</th></tr>"
                          + "".join(f"<tr><td>{e(a['check'])}</td><td>{e(a['what'])}</td><td>{e(a['reason'])}</td>"
-                                   f"<td>{e(a.get('until') or '')}</td></tr>" for a in decided["accepted"]) + "</table>")
+                                   f"<td>{e(a.get('until') or '')}</td><td>{e(', '.join(names))}</td></tr>"
+                                   for a, names in accepted.values()) + "</table>")
         for label, rows in (("Not accepted: accessibility findings", list(notes["refused"].values())),
                             ("Acceptances past their date, open again", list(notes["expired"].values())),
                             ("Acceptances no finding matches (remove them)", stale)):

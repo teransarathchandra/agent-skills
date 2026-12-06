@@ -369,6 +369,8 @@ class GateEndToEnd(unittest.TestCase):
         self.assertNotIn("[loading] corner radius 6px", variant)
         self.assertIn("[empty] corner radius 16px", variant)
         self.assertNotIn("[error] 1 element(s) have shadows", variant)
+        # ...and its acceptance is shown, with its reason and the capture it applies to.
+        self.assertIn("The banner&#x27;s shadow is the one shadow the product allows.</td><td></td><td>pass1-dark</td>", accepted)
         stale = html.split("Acceptances no finding matches (remove them): ", 1)[1].split("</p>", 1)[0]
         self.assertEqual(stale, "direction|radius|99")  # not the shadow, which only the variant has
         (review / "accepted.json").write_text("[{\"key\": \"x\"}]", encoding="utf-8")
