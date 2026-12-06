@@ -114,7 +114,7 @@ jobs:
           path: atelier
 ```
 
-`--format github` prints each failing finding as an error annotation on the run. GitHub shows at most 10 error annotations per step, so it prints the first 10 and writes the failing findings to the step summary (the first 200; the summary has a size limit). Finding text quotes the page, and a runner reads workflow commands from any line a step prints, so page text never starts a line: `--format github` escapes it as the Actions toolkit does (`%`, carriage returns and newlines; also `:` and `,` in properties), and the plain format prints each finding on one line. Serve the app with seeded data, so the page captured is the same on every run. For several routes, run one capture and one check per route.
+`--format github` prints each failing finding as an error annotation on the run. When the finding was traced to a file that exists in the checkout ([evidence.md](evidence.md#where-a-value-comes-from)), the annotation carries its `file` and `line`, so it lands on that line in the pull request's diff. GitHub shows at most 10 error annotations per step, so it prints the first 10 and writes the failing findings to the step summary (the first 200; the summary has a size limit). Finding text quotes the page, and a runner reads workflow commands from any line a step prints, so page text never starts a line: `--format github` escapes it as the Actions toolkit does (`%`, carriage returns and newlines; also `:` and `,` in properties), and the plain format prints each finding on one line. Serve the app with seeded data, so the page captured is the same on every run. For several routes, run one capture and one check per route.
 
 ## Limits
 

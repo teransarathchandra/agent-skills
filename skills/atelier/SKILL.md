@@ -7,7 +7,7 @@ argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.8.0"
+  version: "0.9.0"
 ---
 
 # Atelier
@@ -83,7 +83,7 @@ Thresholds: at least 4.5:1 for body and essential UI text, placeholders included
 
 ### 7. Critique and improve
 
-Load [references/critique.md](references/critique.md). Hand the captures, `evidence.md`, a sheet of the build beside its references, and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, recapturing each with `--compare` against the previous pass, then a final verification review of the end state, as critique.md defines. Measured findings are fixed, or recorded in `review/accepted.json` with the reason they stay ([references/ci.md](references/ci.md)); an accessibility finding cannot be accepted. Never make changes just to fill a pass or to silence a pattern question. A `direction` finding means the build left its own direction: fix the build, or, when the build is right, amend the contract and log why; never loosen the contract only to clear findings. Keep the change log.
+Load [references/critique.md](references/critique.md). Hand the captures, `evidence.md`, a sheet of the build beside its references, and the Direction Brief to a fresh, read-only reviewer subagent (the `atelier-reviewer` agent type when available) that has not seen the build conversation. Run at least two review-and-fix passes whenever capture works, recapturing each with `--compare` against the previous pass, then a final verification review of the end state, as critique.md defines. Fix each value where evidence.md's "Set by" says it is decided (the rule, the file and line, or the token it names), never with an override on top. Measured findings are fixed, or recorded in `review/accepted.json` with the reason they stay ([references/ci.md](references/ci.md)); an accessibility finding cannot be accepted. Never make changes just to fill a pass or to silence a pattern question. A `direction` finding means the build left its own direction: fix the build, or, when the build is right, amend the contract and log why; never loosen the contract only to clear findings. Keep the change log.
 
 ### 8. Record and report
 
