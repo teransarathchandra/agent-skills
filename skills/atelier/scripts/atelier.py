@@ -35,6 +35,7 @@ import sys
 import tempfile
 import time
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -1377,6 +1378,9 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
             m = merged[f["key"]]
             if f["width"] and f["width"] not in m["widths"]:
                 m["widths"].append(f["width"])
+                fs, ms = f.get("source") or {}, m.get("source") or {}
+                if fs.get("traced") and any(fs.get(k) != ms.get(k) for k in ("selector", "file", "line", "declared")):
+                    m.setdefault("source_at", {})[str(f["width"])] = fs  # a media query sets it there
                 # A direction finding is a measured count against the contract: a narrower layout's own count is kept
                 # (8px corners on 1 element at 1440 and on 8 at 390), not folded into the widest width's text.
                 if f["check"] == "direction" and f["what"] != m["what"].split("; at ")[0]:
@@ -1480,7 +1484,8 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         for f in fnd[:MAX_ROWS]:
             widths = ", ".join(map(str, f["widths"])) or "all"
             lines.append(f"| {f['confidence']} | {f['check']} | {widths} | {_cell(f['what'])} | `{_cell(f['where'])}` |"
-                         + (f" {_cell(describe_source(f.get('source')))} |" if traced else ""))
+                         + (f" {_cell(describe_source(f.get('source')) + ''.join(f'; at {w}: ' + describe_source(x) for w, x in (f.get('source_at') or {}).items()))} |"
+                            if traced else ""))
         if len(fnd) > MAX_ROWS:
             lines.append(f"\n{len(fnd) - MAX_ROWS} more in evidence.json.")
     else:
@@ -2563,19 +2568,22 @@ def project_path(path_or_url: str, target: str) -> str:
     elif u.scheme:  # data:, about:, chrome: and the like name no file
         return u.scheme + ":"
     text = text.split("?")[0]
-    if text.startswith("/"):
+    if text.startswith("/"):  # a filesystem path (a dev id, a map's source), here or on another machine
         try:
             return Path(text).resolve().relative_to(Path.cwd().resolve()).as_posix()
-        except ValueError:
-            parts = [x for x in text.split("/") if x]
-            if urllib.parse.urlsplit(target).scheme in ("http", "https") and not Path(text).exists():
-                return text  # a path on the dev server (/src/App.css), not a file of this machine
-            return "…/" + "/".join(parts[-2:])
+        except (ValueError, OSError):
+            return "…/" + "/".join([x for x in text.split("/") if x][-2:])
     return re.sub(r"^(\./)+", "", text)
 
 
-def _fetch_map(page, sheet_url: str, map_url: str) -> Tuple[Optional[Dict], Optional[str]]:
-    """A stylesheet's source map: a data: URI, or http(s) on the stylesheet's own origin, at most 5 MB. Anything else is
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **kw):  # a redirect could leave the stylesheet's site
+        return None
+
+
+def _fetch_map(sheet_url: str, map_url: str, target: str) -> Tuple[Optional[Dict], Optional[str]]:
+    """A stylesheet's source map: a data: URI, or http(s) on the origin of the page being captured (the address the
+    user gave, never one the page reports), at most 5 MB, read in a stream that stops at the cap. Anything else is
     refused, so a page cannot point the capture at an internal address or a local file."""
     import base64
     full = urllib.parse.urljoin(sheet_url, map_url)
@@ -2584,13 +2592,16 @@ def _fetch_map(page, sheet_url: str, map_url: str) -> Tuple[Optional[Dict], Opti
             head, _, body = full.partition(",")
             raw = base64.b64decode(body) if head.endswith(";base64") else urllib.parse.unquote_to_bytes(body)
         else:
-            m, s = urllib.parse.urlsplit(full), urllib.parse.urlsplit(sheet_url)
-            if m.scheme not in ("http", "https") or (m.scheme, m.netloc) != (s.scheme, s.netloc):
-                return None, "its source map is not on the stylesheet's own site, so it was not read"
-            r = page.context.request.get(full, timeout=5000, max_redirects=0)
-            if not r.ok:
-                return None, f"its source map answered HTTP {r.status}"
-            raw = r.body()
+            m, t = urllib.parse.urlsplit(full), urllib.parse.urlsplit(target)
+            if m.scheme not in ("http", "https") or (m.scheme, m.netloc) != (t.scheme, t.netloc):
+                return None, "its source map is not on the captured site, so it was not read"
+            opener = urllib.request.build_opener(_NoRedirect)
+            with opener.open(urllib.request.Request(full, headers={"User-Agent": "atelier"}), timeout=5) as r:
+                if r.status != 200:
+                    return None, f"its source map answered HTTP {r.status}"
+                if int(r.headers.get("Content-Length") or 0) > MAP_MAX_BYTES:
+                    return None, "its source map is over 5 MB, so it was not read"
+                raw = r.read(MAP_MAX_BYTES + 1)
         if len(raw) > MAP_MAX_BYTES:
             return None, "its source map is over 5 MB, so it was not read"
         data = json.loads(raw.decode("utf-8"))
@@ -2641,7 +2652,7 @@ class Tracer:
         if header.get("sourceMapURL"):  # an external map, or one inline in the CSS (Vite's dev server writes those)
             key = header["styleSheetId"]
             if key not in self.maps:
-                self.maps[key] = _fetch_map(self.page, url or self.target, header["sourceMapURL"])
+                self.maps[key] = _fetch_map(url or self.target, header["sourceMapURL"], self.target)
             smap, why = self.maps[key]
             hit = map_lookup(smap, line0, col0) if smap else None
             if hit:
@@ -2718,13 +2729,18 @@ class Tracer:
             else:
                 longhand = longhands[0]
             names = _SETTERS[longhand]
-            found = self._winner(matched, names)
-            up = 0
-            if found is None and family == "color":  # inherited: the nearest ancestor that sets it
-                for up, inh in enumerate(matched.get("inherited") or [], 1):
-                    found = self._winner(inh, names)
-                    if found:
-                        break
+            # Text colour inherits: the nearest of the element and its ancestors that decides it. `inherit`, `unset`
+            # and `currentColor` defer to the parent, and a probe would reproduce them by construction, so they are
+            # walked past, never reported as the source.
+            entries = [matched] + (list(matched.get("inherited") or []) if family == "color" else [])
+            found, up = None, 0
+            for up, entry in enumerate(entries):
+                found = self._winner(entry, names)
+                if found and family == "color" and _keyword(found[1]["value"]) in DEFERS:
+                    found = None
+                    continue
+                if found or family != "color":
+                    break
             if found is None:
                 return {"traced": False, "why": "no rule sets it (an initial value)"}
             rule, decl, important = found
@@ -2737,6 +2753,9 @@ class Tracer:
             out = dict(self._location(rule, decl, important), traced=True, property=longhand)
             if up:
                 out["inherited"] = up
+            if family != "color" and re.search(r"(?i)\bcurrentcolor\b", value):
+                # The rule is right, but the colour itself is the element's text colour: say where that is decided.
+                out["current_color"] = {k: v for k, v in self.trace(ref, "color").items() if k != "current_color"}
             tokens = []
             for v in vars_[:3]:
                 tokens.append(dict(self._token(node, v), name=v, value=one_line(check["vars"].get(v, ""))[:80]))
@@ -2758,6 +2777,13 @@ class Tracer:
         return {"origin": "not defined (the fallback applies)"}
 
 
+DEFERS = {"inherit", "unset", "currentcolor", "revert", "revert-layer"}
+
+
+def _keyword(value: str) -> str:
+    return re.sub(r"\s*!\s*important\s*$", "", str(value)).strip().lower()
+
+
 def _px(value) -> float:
     try:
         return float(str(value).split("px")[0].split()[0])
@@ -2768,7 +2794,7 @@ def _px(value) -> float:
 def trace_findings(page, target: str, findings: Iterable[Dict], limit: int = TRACE_MAX) -> Dict[str, Dict]:
     """Trace every distinct element and family the findings name, on the live page. Keyed "ref|family"."""
     wanted: List[Tuple[int, str]] = []
-    for f in findings:
+    for f in sorted(findings, key=lambda f: f["check"] != "direction"):  # the direction's findings first, within the cap
         t = f.get("trace")
         if t and (t["ref"], t["family"]) not in wanted:
             wanted.append((t["ref"], t["family"]))
@@ -2818,6 +2844,9 @@ def describe_source(src: Optional[Dict]) -> str:
     text = f"{head}: `{src.get('declared', '')}`"
     if src.get("inherited"):
         text += f", inherited from {src['inherited']} level(s) up"
+    cc = src.get("current_color")
+    if cc:
+        text += f"; its currentColor is the text colour, {describe_source(cc) if cc.get('traced') else 'not traced'}"
     for t in src.get("tokens") or []:
         tw = f" in {t['file']}" + (f":{t['line']}" if t.get("line") else "") if t.get("file") else ""
         text += f"; {t['name']} = {t.get('value', '')}, from `{t.get('selector', '?')}`{tw}" if t.get("selector") else f"; {t['name']}: {t.get('origin')}"

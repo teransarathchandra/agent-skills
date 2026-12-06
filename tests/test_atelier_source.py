@@ -73,33 +73,67 @@ class SourceMaps(unittest.TestCase):
         self.assertIsNone(at.map_lookup({"mappings": "!!", "sources": ["a"]}, 0, 0))
         self.assertIsNone(at.map_lookup({"mappings": "AAAA", "sources": []}, 0, 0))
 
-    def test_only_a_data_uri_or_the_stylesheets_own_site_is_fetched(self):
-        class Page:
-            def __init__(self):
-                self.asked = []
-                self.context = self
+    def test_only_a_data_uri_or_the_captured_site_is_fetched(self):
+        target = "http://127.0.0.1:5173/app"
+        with mock.patch.object(at.urllib.request.OpenerDirector, "open", side_effect=AssertionError("never fetched")):
+            for sheet, mp in (("http://127.0.0.1:5173/a.css", "file:///etc/hosts"),
+                              ("http://127.0.0.1:5173/a.css", "http://169.254.169.254/latest/meta-data/x.map"),
+                              ("http://127.0.0.1:5173/a.css", "http://127.0.0.1:9999/a.css.map"),
+                              # The page linked a stylesheet from an internal host: the map beside it is not read either.
+                              ("http://10.0.0.5/admin.css", "admin.css.map"),
+                              ("file:///Users/x/site/a.css", "a.css.map")):
+                data, why = at._fetch_map(sheet, mp, target)
+                self.assertIsNone(data)
+                self.assertIn("not on the captured site", why)
+            good = "data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImEuc2NzcyJdLCJtYXBwaW5ncyI6IkFBQUEifQ=="
+            data, why = at._fetch_map("http://127.0.0.1:5173/a.css", good, target)
+            self.assertEqual((data["sources"], why), (["a.scss"], None))
+            big = "data:application/json," + "x" * (at.MAP_MAX_BYTES + 1)
+            self.assertIn("over 5 MB", at._fetch_map("http://127.0.0.1:5173/a.css", big, target)[1])
 
-            @property
-            def request(self):
-                return self
+    def test_a_large_map_is_refused_before_it_is_all_read(self):
+        sent = {"bytes": 0}
+        stopped = threading.Event()
 
-            def get(self, url, **kw):
-                self.asked.append(url)
-                raise AssertionError("refused maps are never fetched")
-        page = Page()
-        for sheet, mp in (("http://127.0.0.1:5173/a.css", "file:///etc/hosts"),
-                          ("http://127.0.0.1:5173/a.css", "http://169.254.169.254/latest/meta-data/x.map"),
-                          ("http://127.0.0.1:5173/a.css", "http://127.0.0.1:9999/a.css.map"),
-                          ("file:///Users/x/site/a.css", "a.css.map")):
-            data, why = at._fetch_map(page, sheet, mp)
+        class Maps(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                if self.path == "/sized.map":  # says how big it is: refused from the header
+                    self.send_header("Content-Length", str(at.MAP_MAX_BYTES * 4))
+                    self.end_headers()
+                    return
+                if self.path == "/small.map":
+                    body = b'{"version":3,"sources":["a.scss"],"mappings":"AAAA"}'
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.end_headers()  # no length: streamed until the reader stops
+                try:
+                    for _ in range(64):
+                        self.wfile.write(b"x" * 1024 * 1024)
+                        sent["bytes"] += 1024 * 1024
+                except OSError:
+                    pass
+                finally:
+                    stopped.set()
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Maps)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+        try:
+            self.assertIn("over 5 MB", at._fetch_map(base + "/a.css", "sized.map", base + "/")[1])
+            self.assertEqual(at._fetch_map(base + "/a.css", "small.map", base + "/")[0]["sources"], ["a.scss"])
+            data, why = at._fetch_map(base + "/a.css", "endless.map", base + "/")
             self.assertIsNone(data)
-            self.assertIn("not on the stylesheet's own site", why)
-        self.assertEqual(page.asked, [])
-        good = "data:application/json;base64,eyJ2ZXJzaW9uIjozLCJzb3VyY2VzIjpbImEuc2NzcyJdLCJtYXBwaW5ncyI6IkFBQUEifQ=="
-        data, why = at._fetch_map(page, "http://127.0.0.1:5173/a.css", good)
-        self.assertEqual((data["sources"], why), (["a.scss"], None))
-        big = "data:application/json," + "x" * (at.MAP_MAX_BYTES + 1)
-        self.assertIn("over 5 MB", at._fetch_map(page, "http://127.0.0.1:5173/a.css", big)[1])
+            self.assertIn("over 5 MB", why)
+            self.assertTrue(stopped.wait(10))
+            self.assertLess(sent["bytes"], 32 * 1024 * 1024)  # the reader stopped at the cap; it did not take all 64 MB
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 class Paths(unittest.TestCase):
@@ -117,6 +151,8 @@ class Paths(unittest.TestCase):
         self.assertEqual(at.project_path("http://127.0.0.1:5173/src/App.css?t=123", target), "/src/App.css")
         self.assertEqual(at.project_path("https://cdn.example.com/x.css?token=SECRET", target), "https://cdn.example.com/x.css")
         self.assertEqual(at.project_path("webpack://my-app/./src/a.scss", target), "src/a.scss")
+        # Another machine's path (a dev server in a container): never whole.
+        self.assertEqual(at.project_path("/home/someone/proj/src/a.scss", target), "…/src/a.scss")
         self.assertEqual(at.project_path("data:text/css,a{}", target), "data:")
         self.assertEqual(at.project_path("src/a.scss\n::error::x", target), "src/a.scss ::error::x")
 
@@ -199,6 +235,25 @@ class Server:
     def __exit__(self, *exc):
         self.server.shutdown()
         self.server.server_close()
+
+
+class TraceOrder(unittest.TestCase):
+    def test_the_directions_findings_are_traced_first_within_the_cap(self):
+        class Fake:
+            def __init__(self, page, target):
+                pass
+
+            def trace(self, ref, family):
+                return {"traced": True, "ref": ref}
+
+            def close(self):
+                pass
+        findings = [{"check": "contrast", "trace": {"ref": 1, "family": "color"}},
+                    {"check": "direction", "trace": {"ref": 2, "family": "border-radius"}}]
+        with mock.patch.object(at, "Tracer", Fake):
+            out = at.trace_findings(None, "http://x/", findings, limit=1)
+        self.assertTrue(out["2|border-radius"]["traced"])
+        self.assertEqual(out["1|color"], {"traced": False, "why": "over the 1 elements traced per capture"})
 
 
 @unittest.skipUnless(browser_available(), "Playwright with Chromium is not installed")
@@ -293,13 +348,29 @@ class SourceEndToEnd(unittest.TestCase):
         self.assertEqual(s["tokens"], [{"selector": ":root", "file": "/styles/source.css", "line": 6, "origin": "stylesheet",
                                         "name": "--r-lg", "value": "16px"}])
 
+    def test_a_narrower_widths_own_rule_is_kept(self):
+        s = self.assertSource("html > body > p.mw.r", ".mw", "/styles/source.css", 45)
+        f = next(f for f in self.ev["findings"] if f["where"] == "html > body > p.mw.r")
+        self.assertEqual((f["source_at"]["390"]["selector"], f["source_at"]["390"]["line"]), (".mw.r", 46))
+        self.assertIn("; at 390: `.mw.r` in /styles/source.css:46", self.md)
+
+    def test_inherit_is_never_the_source(self):
+        # `a { color: inherit }` would reproduce any colour; the colour is decided by .dim-zone.
+        s = self.assertSource("div.dim-zone > p > a", ".dim-zone", "/styles/source.css", 42, check="contrast")
+        self.assertEqual(s["inherited"], 2)
+
+    def test_current_color_names_where_the_text_colour_is_decided(self):
+        s = self.assertSource("body > div.cur-zone > div.cur", ".cur", "/styles/source.css", 44, property="border-top-color")
+        self.assertEqual((s["current_color"]["selector"], s["current_color"]["line"], s["current_color"]["inherited"]),
+                         (".cur-zone", 43, 1))
+
     def test_inherited_text_colour(self):
         s = self.assertSource("section.muted-zone > div > p", ".muted-zone", "/styles/source.css", 27, check="contrast")
         self.assertEqual(s["inherited"], 2)
 
     def test_a_map_that_points_at_a_local_file_is_not_read(self):
         s = self.assertSource("html > body > p.refused.r", ".refused", "/styles/refuse.css", 1)
-        self.assertIn("not on the stylesheet's own site", s["note"])
+        self.assertIn("not on the captured site", s["note"])
 
     def test_a_value_only_a_narrow_layout_has_is_traced_at_that_width(self):
         f = next(f for f in self.ev["findings"] if f["key"] == "direction|radius|13")

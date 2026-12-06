@@ -38,3 +38,9 @@ div.imp.x { border-radius: 2px; }
 .anim { border-radius: 4px; animation: grow 1ms forwards; }
 @keyframes grow { to { border-radius: 17px; } }
 .frame { border: 2px solid #ff7fd1; }
+a { color: inherit; }  /* a reset rule: never where the colour is decided */
+.dim-zone { color: #a3a3a3; }
+.cur-zone { color: #2f6fff; }
+.cur { height: 24px; border: 2px solid currentColor; }
+.mw { border-radius: 26px; }
+@media (max-width: 500px) { .mw.r { border-radius: 26px; } }
