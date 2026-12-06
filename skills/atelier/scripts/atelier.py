@@ -2365,7 +2365,7 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str], accepted: Optio
     if accepted:
         ev["accepted"] = apply_accepted(ev, accepted, _dt.date.today())
         for a in ev["accepted"]["refused"]:
-            print(f"atelier: {a['key']} is an accessibility finding ({a['basis']}) and cannot be accepted; it stays open.",
+            print(f"atelier: {one_line(a['key'])} is an accessibility finding ({a['basis']}) and cannot be accepted; it stays open.",
                   file=sys.stderr)
     diff = None
     if compare:
@@ -2389,10 +2389,12 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str], accepted: Optio
 # ---- accepted findings and the gate --------------------------------------------------------------------------------
 
 # Findings that can never be accepted: accessibility is never traded for decoration (SKILL.md step 5). By the finding's
-# check, so a state's contrast finding and a pseudo-locale overflow are covered too.
+# check, so a state's contrast finding and a pseudo-locale overflow are covered too. Each names its basis: a WCAG success
+# criterion (AAA where it is one), or best practice where no criterion requires it (axe-core tags heading order and a
+# missing h1 as best practice).
 ACCESSIBILITY = {"contrast": "WCAG 1.4.3", "placeholder-contrast": "WCAG 1.4.3", "target-size": "WCAG 2.5.8",
-                 "name": "WCAG 4.1.2", "focus": "WCAG 2.4.7", "headings": "WCAG 1.3.1", "lang": "WCAG 3.1.1",
-                 "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3"}
+                 "name": "WCAG 4.1.2", "focus": "WCAG 2.4.7", "headings": "heading structure, best practice",
+                 "lang": "WCAG 3.1.1", "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3, AAA"}
 
 
 def accessibility_basis(f: Dict) -> Optional[str]:
@@ -2414,7 +2416,7 @@ def validate_accepted(data) -> Tuple[List[Dict], List[str]]:
             errs.append(f"{at} must be an object")
             continue
         if isinstance(a.get("key"), str):
-            at = f"entry {i} ({a['key']})"
+            at = f"entry {i} ({one_line(a['key'])[:120]})"
         for k in a:
             if k not in ("key", "reason", "until", "by"):
                 errs.append(f"{at}: unknown field {k!r} (an entry has key, reason, and optional until and by)")
@@ -2429,7 +2431,9 @@ def validate_accepted(data) -> Tuple[List[Dict], List[str]]:
             errs.append(f"{at}: reason must say why it stays (a sentence, not a word)")
         if until is not None:
             try:
-                _dt.date.fromisoformat(until if isinstance(until, str) else "")
+                if not (isinstance(until, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", until)):
+                    raise ValueError(until)
+                _dt.date.fromisoformat(until)
             except ValueError:
                 errs.append(f"{at}: until must be a date, YYYY-MM-DD")
         if "by" in a and not isinstance(a["by"], str):
@@ -2492,6 +2496,12 @@ def open_findings(ev: Dict) -> List[Dict]:
     return [f for f in ev.get("findings", []) if f["key"] not in keys]
 
 
+def one_line(text) -> str:
+    """Text a page wrote, printed in plain output: whitespace (newlines included) collapsed, control characters dropped,
+    so it can never start a line of its own. CI runners read workflow commands from any line a step prints."""
+    return " ".join("".join(ch if ch.isprintable() or ch.isspace() else " " for ch in str(text)).split())
+
+
 def gh_data(text: str) -> str:
     """A workflow command's message, escaped as the Actions toolkit does: % first, then CR and LF."""
     return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
@@ -2513,15 +2523,29 @@ def gate(ev: Dict, baseline_keys: Optional[set] = None, runtime: bool = False) -
     return failing, sorted(k for k in (baseline_keys or set()) if k not in present)
 
 
+def _check_broken(msg: str) -> int:
+    print(f"atelier check: {msg}", file=sys.stderr)
+    return 2
+
+
 def cmd_check(args) -> int:
-    """Exit 0 when nothing new fails, 1 when a measured finding does, 2 when the input is broken."""
-    def broken(msg: str) -> int:
-        print(f"atelier check: {msg}", file=sys.stderr)
-        return 2
+    """Exit 0 when nothing new fails, 1 when a measured finding does, 2 when the input is broken. A crash is broken input
+    too: CI must never read a malformed file or an unwritable path as a design regression."""
+    try:
+        return _check(args)
+    except Exception as exc:  # noqa: BLE001 - every failure here is the input's, and must exit 2
+        return _check_broken(f"could not check {args.evidence}: {one_line(type(exc).__name__ + ': ' + str(exc))[:200]}")
+
+
+def _check(args) -> int:
+    broken = _check_broken
     p = Path(args.evidence)
     try:
         ev = json.loads(p.read_text(encoding="utf-8"))
-        ev["findings"]
+        if not isinstance(ev["findings"], list) or not all(
+                isinstance(f, dict) and isinstance(f.get("key"), str) and isinstance(f.get("check"), str)
+                and f.get("confidence") in ("measured", "uncertain") for f in ev["findings"]):
+            raise ValueError("a finding is not {key, check, confidence, ...}")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         return broken(f"{args.evidence} is not an atelier evidence.json ({str(exc).splitlines()[0][:100]})")
     today = _dt.date.fromisoformat(args.today) if args.today else _dt.date.today()
@@ -2535,10 +2559,10 @@ def cmd_check(args) -> int:
     ev["accepted"] = apply_accepted(ev, entries, today)
     if ev["accepted"]["refused"]:
         return broken("accessibility findings cannot be accepted; fix them, or baseline them if they are a measurement "
-                      "limit:\n  " + "\n  ".join(f"{a['key']} ({a['basis']})" for a in ev["accepted"]["refused"]))
+                      "limit:\n  " + "\n  ".join(f"{one_line(a['key'])} ({a['basis']})" for a in ev["accepted"]["refused"]))
     if args.write_baseline:
         keep = [{"key": f["key"], "check": f["check"], "what": f["what"]} for f in open_findings(ev) if f["confidence"] == "measured"]
-        Path(args.write_baseline).write_text(json.dumps({"atelier_baseline": 1, "target": ev.get("target"),
+        Path(args.write_baseline).write_text(json.dumps({"atelier_baseline": 1, "target": _bare(str(ev.get("target") or "")).split("?")[0],
                                                          "written": today.isoformat(), "findings": keep}, indent=1), encoding="utf-8")
         print(f"{args.write_baseline}: {len(keep)} measured finding(s) recorded as the baseline.")
         return 0
@@ -2578,9 +2602,9 @@ def cmd_check(args) -> int:
                          + "".join(f"- {_cell(n)}\n" for n in notes))
     else:
         for f in failing:
-            print(f"FAIL {f['check']}: {f['what']} ({f['where']})")
+            print(f"FAIL {one_line(f['check'])}: {one_line(f['what'])} ({one_line(f['where'])})")
         for n in notes:
-            print(f"note: {n}")
+            print(f"note: {one_line(n)}")
         print(f"atelier check: {len(failing)} failing measured finding(s)" + (" (runtime included)" if args.runtime else "") + ".")
     return 1 if failing else 0
 
@@ -3259,7 +3283,8 @@ def render_dossier(run: Dict, out: Path) -> str:
         else:
             parts.append("<p class=\"ok\">No measured finding is open.</p>")
         for v in last["variants"]:
-            vm = [f for f in v["ev"].get("findings", []) if f["confidence"] == "measured"]
+            vkeys = {a["key"] for a in apply_accepted(v["ev"], run.get("accepted") or [], _dt.date.today())["accepted"]}
+            vm = [f for f in v["ev"].get("findings", []) if f["confidence"] == "measured" and f["key"] not in vkeys]
             parts.append(f"<h3>Also open in {e(v['name'])}</h3>" + ("<table><tr><th>Check</th><th>Finding</th><th>Where</th></tr>"
                          + "".join(f"<tr><td>{e(f['check'])}</td><td>{e(f['what'])}</td><td><code>{e(f.get('where', ''))}</code></td></tr>" for f in vm)
                          + "</table>" if vm else "<p class=\"ok\">No measured finding is open.</p>"))

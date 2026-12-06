@@ -77,6 +77,8 @@ class Accepted(unittest.TestCase):
         self.assertIn("reason must say why", at.validate_accepted([{"key": "k", "reason": "ok"}])[1][0])
         self.assertIn("key must be", at.validate_accepted([{"key": "", "reason": REASON}])[1][0])
         self.assertEqual(at.validate_accepted([{"key": "k", "reason": REASON, "until": "2027-01-31", "by": "design lead"}])[1], [])
+        # Python 3.11+ reads 20270131 as a date and 3.9 does not: both refuse it here.
+        self.assertIn("until must be a date", at.validate_accepted([{"key": "k", "reason": REASON, "until": "20270131"}])[1][0])
 
     def test_accessibility_is_classified_by_the_check_not_the_key(self):
         basis = {f["key"]: at.accessibility_basis(f) for f in evidence()["findings"]}
@@ -84,6 +86,8 @@ class Accepted(unittest.TestCase):
         self.assertEqual(basis["state|error|contrast|#999999|#ffffff|False"], "WCAG 1.4.3")  # a state keeps its check
         self.assertEqual(basis["pseudo-locale overflow|390"], "WCAG 1.4.10")  # the pseudo-locale prefix is stripped
         self.assertEqual(basis["image|img.hero|missing"], "WCAG 1.1.1")
+        self.assertEqual(at.accessibility_basis(F("headings|skip|1|3", "headings")), "heading structure, best practice")
+        self.assertEqual(at.accessibility_basis(F("reduced-motion|a", "reduced-motion")), "WCAG 2.3.3, AAA")
         for k in ("direction|radius|12", "image|img.hero|upscaled", "off-token|#e4ded2", "runtime|page error: boom"):
             self.assertIsNone(basis[k], k)
 
@@ -195,6 +199,33 @@ class Check(unittest.TestCase):
         self.assertEqual(call(["check", str(p), "--today", "2026-12-06", "--accepted",
                                str(self.write([{"key": "direction|radius|12", "reason": REASON, "until": "2026-12-01"}], "old.json"))])[0], 1)
 
+    def test_plain_output_cannot_be_steered_by_page_text_either(self):
+        # A runner reads workflow commands from any line a step prints, whatever --format says.
+        ev = {"target": "x", "findings": [F("runtime|console error: a\n::error::injected", "runtime", what="console error: a\n::error::injected\r\x1b[31m",
+                                            where="b\n::warning::w"), F("direction|radius|3", "direction", what="radius\n::error::x")]}
+        acc = self.write([{"key": "direction|radius|9\n::error::stale", "reason": REASON}], "stale.json")
+        code, out, _ = call(["check", str(self.write(ev)), "--runtime", "--accepted", str(acc)])
+        self.assertEqual(code, 1)
+        for line in out.splitlines():
+            self.assertTrue(line.startswith(("FAIL ", "note: ", "atelier check: ")), line)
+        self.assertIn("FAIL runtime: console error: a ::error::injected [31m (b ::warning::w)", out)
+
+    def test_a_crash_is_broken_input_not_a_regression(self):
+        for findings in (["not a finding"], [{"key": "k", "check": "direction"}], "nope"):
+            code, _, err = call(["check", str(self.write({"target": "x", "findings": findings}, "odd.json"))])
+            self.assertEqual(code, 2, (findings, err))
+        code, _, err = call(["check", str(self.ev), "--write-baseline", str(self.root / "no" / "such" / "dir" / "b.json")])
+        self.assertEqual(code, 2, err)
+        self.assertIn("could not check", err)
+
+    def test_the_baseline_records_no_query(self):
+        ev = evidence()
+        ev["target"] = "https://app.example.test/orders?token=SECRET-77#top"
+        base = self.root / "b.json"
+        call(["check", str(self.write(ev)), "--write-baseline", str(base)])
+        self.assertNotIn("SECRET-77", base.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(base.read_text(encoding="utf-8"))["target"], "https://app.example.test/orders")
+
     def test_github_format_cannot_be_steered_by_page_text_and_is_capped(self):
         ev = {"target": "x", "findings": [F(f"direction|radius|{i}", "direction", what=f"radius {i}px 100%\n::error::injected {i}",
                                             where="a, b: c") for i in range(13)]}
@@ -288,6 +319,7 @@ class GateEndToEnd(unittest.TestCase):
     def test_the_dossier_shows_the_decision(self):
         review = self.root / "review"
         shutil.copytree(self.root / "pass1", review / "pass1")
+        shutil.copytree(self.root / "pass1", review / "pass1-dark")  # a scheme variant of the same pass
         shutil.copy(self.acc, review / "accepted.json")
         self.assertEqual(call(["dossier", str(review)])[0], 0)
         html = (review / "dossier.html").read_text(encoding="utf-8")
@@ -296,6 +328,9 @@ class GateEndToEnd(unittest.TestCase):
         self.assertIn("The skeleton keeps the 6px of the cards it stands in for.", accepted)
         self.assertNotIn("[loading] corner radius 6px", still_open)
         self.assertIn("[empty] corner radius 16px", still_open)
+        variant = html.split("Also open in pass1-dark", 1)[1].split("</table>", 1)[0]
+        self.assertNotIn("[loading] corner radius 6px", variant)
+        self.assertIn("[empty] corner radius 16px", variant)
         (review / "accepted.json").write_text("[{\"key\": \"x\"}]", encoding="utf-8")
         code, out, _ = call(["dossier", str(review)])
         self.assertIn("1 file(s) unreadable", out)

@@ -47,10 +47,10 @@ Accessibility is never traded for decoration, so an acceptance of an accessibili
 | target-size | WCAG 2.5.8 |
 | name | WCAG 4.1.2 |
 | focus | WCAG 2.4.7 |
-| headings | WCAG 1.3.1 |
+| headings (no h1, skipped levels) | Best practice: no WCAG criterion requires them, but screen-reader users navigate by them |
 | lang | WCAG 3.1.1 |
 | overflow (sideways scrolling) | WCAG 1.4.10 |
-| reduced-motion | WCAG 2.3.3 |
+| reduced-motion | WCAG 2.3.3 (AAA) |
 | image: missing alt | WCAG 1.1.1 |
 
 `capture` warns about a refused acceptance; `check` stops with exit 2. When an accessibility finding is a measurement limit rather than a failure (for example, text the tool measured against the wrong background), say so in the report, and put it in the baseline (below), where it stays visible as known, not decided.
@@ -66,7 +66,7 @@ python <skill>/scripts/atelier.py check review/pass3/evidence.json [--accepted r
 |---|---|
 | 0 | No open measured finding outside the baseline |
 | 1 | At least one; each is printed as `FAIL <check>: <what> (<where>)` |
-| 2 | Broken input: no such evidence file, a broken accepted.json or baseline, or an accepted accessibility finding |
+| 2 | Broken input: no such evidence file, a malformed one, a broken accepted.json or baseline, an unwritable `--write-baseline` path, or an accepted accessibility finding |
 
 - Only measured findings fail. Uncertain findings need a person and never fail.
 - Runtime findings (console errors, failed requests) fail only with `--runtime`. Their text can carry ids and timestamps a page prints, so they are opt-in. Same-site failed requests are named by path, so the same failure on another port or host has the same key.
@@ -112,7 +112,7 @@ jobs:
           path: atelier
 ```
 
-`--format github` prints each failing finding as an error annotation on the run. GitHub shows at most 10 error annotations per step, so it prints the first 10 and writes every failing finding to the step summary. Finding text quotes the page, so the tool escapes it as the Actions toolkit does (`%`, carriage returns and newlines; also `:` and `,` in properties): a page cannot add workflow commands of its own. Serve the app with seeded data, so the page captured is the same on every run. For several routes, run one capture and one check per route.
+`--format github` prints each failing finding as an error annotation on the run. GitHub shows at most 10 error annotations per step, so it prints the first 10 and writes every failing finding to the step summary. Finding text quotes the page, and a runner reads workflow commands from any line a step prints, so page text never starts a line: `--format github` escapes it as the Actions toolkit does (`%`, carriage returns and newlines; also `:` and `,` in properties), and the plain format prints each finding on one line. Serve the app with seeded data, so the page captured is the same on every run. For several routes, run one capture and one check per route.
 
 ## Limits
 
