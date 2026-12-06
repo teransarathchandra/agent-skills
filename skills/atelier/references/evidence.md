@@ -18,6 +18,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Cross-project ledger
 - Drift from DESIGN.md
 - States
+- Where a value comes from
 - Accepted findings and the CI gate
 - The run dossier
 - Resuming a run
@@ -40,6 +41,7 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
 - `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
+- Each radius, shadow and colour finding is traced to the rule that set it: the "Set by" column ([Where a value comes from](#where-a-value-comes-from)). `--no-trace` turns it off.
 - `--accepted` reads the findings left on purpose, each with its reason, and lists them under "Accepted" instead of in Findings ([ci.md](ci.md)).
 - `--vision` adds first-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia (`1440-vision-deuteranopia.png`, …) for data products and anything with status or chart colours.
 - `--scheme light|dark` emulates `prefers-color-scheme`, and the direction's overrides for that scheme apply ([contract.md](contract.md#colour-schemes)). When the app switches theme with a class or a stored setting, add `--dark-class`, `--dark-storage` or `--dark-script` ([survey.md](survey.md#themes)).
@@ -145,6 +147,20 @@ When refining a page whose direction is recorded, capture it before changing any
 ## States
 
 Menus, dialogs, hover, focus, validation errors, and loading, empty and error states are measured as well as captured; what each reports and how to write the states file is in [states.md](states.md).
+
+## Where a value comes from
+
+For a corner radius, a shadow (box, text or drop), and a colour finding (contrast, off-token, off-palette text, fill or border), capture asks the browser which declaration won on the measured element, at that width or in that state. evidence.md's "Set by" column then names:
+
+- the rule's selector, its file and line, and the declaration (`.card` in src/card.scss:8: `border-radius: 12px`);
+- for a `var()`, where each custom property is defined and its value (`--radius-lg = 16px, from :root in src/tokens.css:5`): the fix is usually the token;
+- the style attribute, `!important`, an inherited colour ("inherited from 2 levels up"), the browser's default, or a stylesheet a script built (CSS-in-JS), when that is where it comes from;
+- for `currentColor`, where the text colour it repeats is decided. `inherit` (a reset's `a { color: inherit }`, or `border-radius: inherit`) is never named as the source: the ancestor that decides the value is;
+- a different rule at a narrower width, after the widest one's ("; at 390: …"), when a media query sets the same value there.
+
+Lines are the original source's when the stylesheet has a source map (Sass, PostCSS, CSS modules; for Vite set `css.devSourcemap: true`), read only from a `data:` URI or the site being captured (never an address the page names elsewhere), and refused past 5 MB. Without a map, the line is in the served CSS (in a minified file, with its column); Vite's injected styles still name their file. A utility class (`.rounded-xl`) is named as the selector: change the element's classes, not the generated sheet. Paths are relative to the folder capture ran in, or a path on the site; never absolute.
+
+Every trace is checked: the declaration found must reproduce the rendered value on that element. If it does not (an animation or a script holds the value), the finding says "not traced" and why. At most 40 elements are traced per width or state. A rule found by tracing is the place to fix; an override added on top is a second rule to maintain, and `!important` or a style attribute in "Set by" is usually the problem itself.
 
 ## Accepted findings and the CI gate
 

@@ -82,6 +82,14 @@
     return parts.join(" > ");
   }
 
+  // Elements whose styles a finding may need traced to the rule that set them. atelierMeasure() starts a fresh list; an
+  // item's `ref` is its index, valid until the next measurement.
+  function refOf(el) {
+    var refs = window.__atelierRefs || (window.__atelierRefs = []);
+    refs.push(el);
+    return refs.length - 1;
+  }
+
   function sample(text) {
     text = text.replace(/\s+/g, " ").trim();
     return text.length > 48 ? text.slice(0, 47) + "…" : text;
@@ -333,13 +341,17 @@
     }
     var CORNERS = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"];
     /** Each corner's radius in px (percentages resolve against the box; 50% or more is a pill), as distinct keys. */
-    function radiiOf(cs, r) {
+    function radiiOf(cs, r, corners) {
       var keys = [];
       CORNERS.forEach(function (prop) {
         var v = cs[prop] || "0";
         var px = /%$/.test(v.split(" ")[0]) ? parseFloat(v) / 100 * Math.min(r.width, r.height) : parseFloat(v) || 0;
         var k = px > 0 && px >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : String(Math.round(px));
-        if (keys.indexOf(k) === -1) keys.push(k);
+        if (keys.indexOf(k) === -1) {
+          keys.push(k);
+          // The first corner with this radius, as a CSS property: the one a trace should follow.
+          if (corners) corners[k] = prop.replace(/[A-Z]/g, function (c) { return "-" + c.toLowerCase(); });
+        }
       });
       return keys;
     }
@@ -367,8 +379,9 @@
       var bordered = bw > 0 && cs.borderTopStyle !== "none" && bc && bc[3] >= 0.5;
       var shadowed = (cs.boxShadow && cs.boxShadow !== "none") || /drop-shadow\(/.test(cs.filter || "");
       if ((painted || bordered || shadowed) && Math.min(r.width, r.height) >= 8) {
-        radiiOf(cs, r).forEach(function (rk) {
-          if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el) };
+        var corners = {};
+        radiiOf(cs, r, corners).forEach(function (rk) {
+          if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el), ref: refOf(el), corner: corners[rk] };
           out.radii[rk].count++;
         });
       }
@@ -433,6 +446,7 @@
   }
 
   function atelierMeasure() {
+    window.__atelierRefs = [];
     var vw = document.documentElement.clientWidth, vh = window.innerHeight;
     var scrollX = window.scrollX, scrollY = window.scrollY;
     var docEl = document.scrollingElement || document.documentElement;
@@ -501,7 +515,7 @@
       if (!g) {
         g = groups[key] = {
           fg: hex(effective), bg: hex(back.bg), large: large, ratio: ratio(effective, back.bg),
-          required: large ? 3 : 4.5, count: 0, chars: 0, selector: selectorOf(el), text: sample(text), size: px, weight: weight,
+          required: large ? 3 : 4.5, count: 0, chars: 0, selector: selectorOf(el), ref: refOf(el), text: sample(text), size: px, weight: weight,
         };
       }
       g.count++;
@@ -536,29 +550,29 @@
       if (bgc && bgc[3] >= 0.95 && r.width >= 0.9 * vw && area > 0) wide.push([area, hex(bgc)]);
       if (bgc && bgc[3] >= 0.5 && area > 0) {
         var bk = hex(bgc);
-        fillMap[bk] = fillMap[bk] || { colour: bk, area: 0, selector: selectorOf(el) };
+        fillMap[bk] = fillMap[bk] || { colour: bk, area: 0, selector: selectorOf(el), ref: refOf(el) };
         fillMap[bk].area += area;
       }
       var bw = parseFloat(cs.borderTopWidth) || 0;
       var bc = rgba(cs.borderTopColor);
       if (bw > 0 && bc && bc[3] >= 0.5 && cs.borderTopStyle !== "none") {
         var bkk = hex(bc);
-        borderMap[bkk] = borderMap[bkk] || { colour: bkk, length: 0, selector: selectorOf(el) };
+        borderMap[bkk] = borderMap[bkk] || { colour: bkk, length: 0, selector: selectorOf(el), ref: refOf(el) };
         borderMap[bkk].length += r.width;
       }
       if (cs.boxShadow && cs.boxShadow !== "none" && result.shadows.length < 200) {
-        result.shadows.push({ selector: selectorOf(el), value: cs.boxShadow, normalized: shadowColours(cs.boxShadow) });
+        result.shadows.push({ selector: selectorOf(el), ref: refOf(el), value: cs.boxShadow, normalized: shadowColours(cs.boxShadow) });
       }
       // Shadows painted another way: drop-shadow() filters, and text-shadow where it is declared (not inherited).
       if (result.otherShadows.length < 200) {
         var drops = dropShadows(cs.filter || "");
         if (drops.length) {
           var dv = drops.join(", ");
-          result.otherShadows.push({ kind: "drop-shadow", selector: selectorOf(el), value: dv, normalized: shadowColours(dv) });
+          result.otherShadows.push({ kind: "drop-shadow", selector: selectorOf(el), ref: refOf(el), value: dv, normalized: shadowColours(dv) });
         }
         var ts = cs.textShadow;
         if (ts && ts !== "none" && !(el.parentElement && getComputedStyle(el.parentElement).textShadow === ts)) {
-          result.otherShadows.push({ kind: "text-shadow", selector: selectorOf(el), value: ts, normalized: shadowColours(ts) });
+          result.otherShadows.push({ kind: "text-shadow", selector: selectorOf(el), ref: refOf(el), value: ts, normalized: shadowColours(ts) });
         }
       }
       if (/gradient\(/.test(cs.backgroundImage) && area > 0) {
@@ -567,7 +581,7 @@
           var sc = rgba(stop);
           if (!sc || sc[3] < 0.5) return;
           var sk = hex(sc);
-          fillMap[sk] = fillMap[sk] || { colour: sk, area: 0, selector: selectorOf(el) };
+          fillMap[sk] = fillMap[sk] || { colour: sk, area: 0, selector: selectorOf(el), ref: refOf(el), gradient: true };
           fillMap[sk].area += area / stops.length;
         });
       }

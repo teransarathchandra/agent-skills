@@ -53,6 +53,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
 | `sheet a.png b.png` | Captures side by side: build against references, or pass against pass |
 | `ledger check` / `ledger add` | Opt-in, local record of palettes and faces across your projects, to catch a house style |
+| `capture … --no-trace` | Skip tracing each radius, shadow and colour finding to the rule, file and line that set it (on by default) |
 | `check evidence.json` | A gate for CI: exit 1 on a measured finding that is not accepted and not in the baseline, 2 on broken input; `--format github` annotates the run |
 | `report measure-*.json` | evidence.md from `measure.js` output saved by another browser tool |
 

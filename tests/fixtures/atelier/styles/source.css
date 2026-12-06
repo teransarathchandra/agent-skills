@@ -1,0 +1,53 @@
+/* Plain CSS for the source fixture: every rule here is traced by file and line. */
+:root {
+  --ground: #f4f1ea;
+  --ink: #1d1f1c;
+  --accent: #b4441c;
+  --r-lg: 16px;
+}
+body { background: var(--ground); color: var(--ink); font-family: Verdana, sans-serif; }
+h1 { font-family: Georgia, serif; }
+.r { border: 1px solid var(--ink); padding: 24px; }  /* a corner shows only on a painted box */
+
+@layer base, theme;
+@layer theme { .lay { border-radius: 9px; } }
+@layer base { .lay { border-radius: 3px; } }
+
+.imp { border-radius: 7px !important; }
+div.imp.x { border-radius: 2px; }
+
+.long { border-radius: 4px; }
+.long.y { border-top-left-radius: 11px; }
+
+.tok { border-radius: var(--r-lg); }
+
+.bg { background: #e4ded2 no-repeat; }
+.bd { border: 2px solid #c0ffee; }
+
+.muted-zone { color: #9a9a9a; }
+
+.mq { border-radius: 0; }
+@media (max-width: 500px) { .mq { border-radius: 13px; } }
+
+.glow { text-shadow: 0 0 8px #b4441c; }
+.inl2 { border-radius: 4px !important; }
+.drawer { border-radius: 14px; }
+.corner { border-radius: 4px; }
+.corner.z { border-bottom-right-radius: 19px; }
+.dot { display: inline-block; width: 3px; height: 3px; background: #ff7fd1; }
+.anim { border-radius: 4px; animation: grow 1ms forwards; }
+@keyframes grow { to { border-radius: 17px; } }
+.frame { border: 2px solid #ff7fd1; }
+a { color: inherit; }  /* a reset rule: never where the colour is decided */
+.dim-zone { color: #a3a3a3; }
+.cur-zone { color: #2f6fff; }
+.cur { height: 24px; border: 2px solid currentColor; }
+.mw { border-radius: 26px; }
+@media (max-width: 500px) { .mw.r { border-radius: 26px; } }
+.frame.w { border-left: 6px solid #1d1f1c; }  /* the widest side is not the side measured */
+.two { border-radius: 29px; }
+.two.k { border-top-left-radius: 27px; }  /* the finding's corner is not the largest */
+.fld { border-radius: 1px; border: 2px solid #1d1f1c; padding: 12px; }
+.par { border-radius: 25px; }
+.par > .kid { border-radius: inherit; }
+@layer theme { .li { border-radius: 31px !important; } .li.v { border-radius: 31px !important; } }
