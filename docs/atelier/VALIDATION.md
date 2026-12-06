@@ -202,6 +202,26 @@ The direction board, with a deliberately failing third palette:
 - States on a signed-in app, and states that need several steps (open a dialog, then a nested menu). One action per state is supported.
 - Whether the dossier changes how a person reviews a run; it has not been shown to a user.
 
+## 0.6.0: states in several steps and the contract at every width
+
+| Check | Result |
+|---|---|
+| `flows.html` over a local server at 1440 and 390 against `states-direction.json`, with six states from one `--states` file | Page: only the planted 390-only radius (8px) and shadow, both `direction` findings at 390, named under the table. The fluid h1 (44px wide, 24px narrow) is not over the 2-size budget. Form error (fill, select, check, click, wait for a 300 ms late alert): its 12px radius and faint text. Nested menu: only the submenu's 20px radius. Search by Control+k, wait, type: nothing new, +1 text element. pushState link: measured as client route /settings, with its shadow. Real link: noted as navigation. A missing selector: "step 2 (click #nope) failed", not measured |
+| The page echoes the typed email into faint error text, which the contrast finding quotes | Without the scrub the token is in evidence.json and evidence.md; with it, `"… is not an email address"` and no file but the states file holds the token |
+| Each fix removed in turn (document marker, scrub, narrow-width checks, per-width budget keys, error-message redaction) | A test fails for each |
+| One click as `--state` and the same click as a one-step `--states` entry | Identical state rows and finding keys |
+| Validation | A file with an unknown verb, an empty selector, a fill without text, an uncaptured width, a reserved name and a duplicate name exits before the browser with all six listed |
+| Real site, read-only: react.dev search | Control+k, wait for the modal, type `useState`, wait for hits: the capture shows the modal with results. 4 new findings, all real: the search placeholder at 2.25:1, result subtitles at 2.66:1, two off-token key-cap backgrounds. The typed value appears in no written file |
+| Real site: react.dev client-side route | Clicking "Learn" and waiting for its heading: labelled client route /learn and measured (+273 text elements), not mistaken for navigation |
+| Real site: react.dev menu at 390 | Open in the capture, +32 text elements, nothing new |
+| Pure tests under Python 3.9.6 and 3.15 | Pass; browser tests skip where Playwright is not installed |
+
+### Not tested (0.6.0)
+
+- Steps on a signed-in app. Nothing was submitted on a real site; the submit path was tested only on the fixture.
+- The contract at narrower widths on a real site with a direction; it was tested on the fixture and with synthetic measurements.
+- Loading and empty states, which need request control or data.
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.

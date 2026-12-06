@@ -39,11 +39,12 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `capture <url> --out review/pass1` | Captures at each width, named states, reduced motion; `evidence.md` with computed contrast, focus, overflow, clipped text, target size, names, images, headings, token adherence, runtime errors, each marked measured or uncertain, plus pattern questions for the brief |
 | `capture … --pseudo-locale` | The page again with every string accented and about 40% longer: what breaks when it is translated |
 | `capture … --compare review/pass0/evidence.json` | Resolved, new and persisting findings since the last pass |
-| `capture … --direction review/directions.json` | The page checked against the picked direction contract: a conformance table (declared, rendered, result) and a finding for each aspect the build left |
+| `capture … --direction review/directions.json` | The page checked against the picked direction contract at every width: a conformance table (declared, rendered, result) and a finding for each aspect the build left, including a radius or shadow only the mobile layout renders |
 | `capture … --references review/references/*/evidence.json` | The build's anatomy (type sizes, colours, accent share, density, button styles, radii, gaps, line length) beside each reference site's, measured with the same tool |
 | `capture … --vision` | First-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia |
 | `capture … --scheme dark [--dark-class dark]` | The page in its dark theme, checked against the contract's dark colours; class- and storage-switched themes included |
 | `capture … --state "390:menu=click:button.menu"` | The page with a menu, dialog, hover or focus state open, measured: only what the state adds (contrast, budgets, radii, shadows) is reported |
+| `capture … --states review/states.json` | States that take several steps (fill and submit a form, open a submenu, press a shortcut, wait for a result), measured the same way; client-side routes are measured too, and typed values are never written down |
 | `dossier review` | One offline HTML record of the run: direction, brief, every pass with what it fixed, what is still open, conformance first against last, states, surveys, references and captures |
 | `survey <url> --routes /pricing /settings [--discover]` | Several routes of one product: type-size and button-style budgets across routes, findings seen on many routes, an inventory of one-offs, sign-in walls (`--storage-state` to survey signed in) |
 | `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |

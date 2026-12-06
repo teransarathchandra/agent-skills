@@ -266,6 +266,14 @@ class FlowsEndToEnd(unittest.TestCase):
             if f.is_file() and f.suffix != ".png" and f.name != "states.json":
                 self.assertNotIn(TOKEN, f.read_text(encoding="utf-8", errors="replace"), f)
 
+    def test_the_dossier(self):
+        run(["dossier", str(self.root)])
+        doc = (self.root / "dossier.html").read_text(encoding="utf-8")
+        self.assertIn("(click #more → click #sub-toggle): 1 new finding(s)", doc)
+        self.assertIn("(click <code>#to-settings</code>), client route /settings: 1 new finding(s)", doc)
+        self.assertIn("Off only at narrower widths in pass1: corner radii, shadows at 390.", doc)
+        self.assertNotIn(TOKEN, doc)
+
     def test_one_step_in_a_file_is_the_same_as_the_flag(self):
         flag = json.loads((self.root / "flag" / "evidence.json").read_text(encoding="utf-8"))
         file = json.loads((self.root / "file" / "evidence.json").read_text(encoding="utf-8"))

@@ -50,13 +50,13 @@ None of these checks a reached state against the product's own design direction,
 
 ## Acceptance
 
-- [ ] A states file with an unknown verb, a missing selector, a fill without text, a width not captured, a reserved name and a duplicate name exits before the browser starts, listing all six.
-- [ ] A form error state (fill, then click submit, then wait for the alert) is reached and measured, and only what it adds is reported, keyed `state|<name>|…`.
-- [ ] A nested menu (click, then click) reaches the submenu; a finding planted only in the submenu is reported.
-- [ ] A one-step file entry gives the same state findings as the equivalent `--state`.
-- [ ] A failed step is reported with its number, verb and selector, and the state is not measured.
-- [ ] A pushState route is measured and labelled as a client route; a real link is noted as navigation and not measured.
-- [ ] A token-like fill value appears in no file the run writes, nor in the console line of a failed step.
-- [ ] A radius and a shadow that only a mobile media query applies are direction findings at 390 only; the conformance table notes them.
-- [ ] A fluid type scale within budget at each width is not reported as over budget.
-- [ ] A real site, read-only: a search dialog reached by a shortcut, a typed query and a wait, confirmed from the screenshot.
+- [x] A states file with an unknown verb, a missing selector, a fill without text, a width not captured, a reserved name and a duplicate name exits before the browser starts, listing all six.
+- [x] A form error state (fill, then click submit, then wait for the alert) is reached and measured, and only what it adds is reported, keyed `state|<name>|…`.
+- [x] A nested menu (click, then click) reaches the submenu; a finding planted only in the submenu is reported.
+- [x] A one-step file entry gives the same state findings as the equivalent `--state`.
+- [x] A failed step is reported with its number, verb and selector, and the state is not measured.
+- [x] A pushState route is measured and labelled as a client route; a real link is noted as navigation and not measured.
+- [x] A token-like fill value appears in no file the run writes, nor in the console line of a failed step.
+- [x] A radius and a shadow that only a mobile media query applies are direction findings at 390 only; the conformance table notes them.
+- [x] A fluid type scale within budget at each width is not reported as over budget.
+- [x] A real site, read-only: a search dialog reached by a shortcut, a typed query and a wait, confirmed from the screenshot.

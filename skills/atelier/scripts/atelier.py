@@ -2816,7 +2816,8 @@ def render_dossier(run: Dict, out: Path) -> str:
                 what = (f"navigated to {st['navigated']}; not measured" if st.get("navigated") else
                         "not measured" if not st.get("measured") else f"{len(st['new'])} new finding(s)" if st["new"] else "nothing new measured")
                 how = (e(" → ".join(st["steps"])) if len(st.get("steps") or []) > 1 else f"{e(st['action'])} <code>{e(st['selector'])}</code>")
-                parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({how}): {e(what)}</li>")
+                route = f", client route {e(st['client_route'])}" if st.get("client_route") else ""
+                parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({how}){route}: {e(what)}</li>")
             parts.append("</ul>")
 
     for s in run["surveys"]:

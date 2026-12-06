@@ -27,14 +27,14 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 ```bash
 python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 \
   --state "390:menu=click:button[aria-controls=nav]" --state "1440:cta=hover:a.primary" \
-  [--pseudo-locale] [--compare review/pass0/evidence.json] \
+  [--states review/states.json] [--pseudo-locale] [--compare review/pass0/evidence.json] \
   [--direction review/directions.json] [--references review/references/*/evidence.json] [--vision] \
   [--scheme dark [--dark-class dark]] [--storage-state auth.json]
 ```
 
-For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each `--state` (click, hover or focus a selector at a width, each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
+For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each state (`--state` clicks, hovers or focuses one selector at a width; `--states` runs several steps; each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
 
-- Each `--state` is measured as well as captured ([States](#states)).
+- Each state is measured as well as captured ([States](#states)). States that need more than one action (fill and submit a form, open a submenu, press a shortcut) go in a `--states` file ([States with steps](#states-with-steps)).
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
@@ -61,7 +61,7 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 |---|---|---|
 | contrast | Every visible text colour against the background composited through its ancestors, alpha and opacity included; 4.5:1, or 3:1 for large text (color.md). Each failure names a fix: the nearest passing colour (same hue and chroma, lightness moved) and a passing token of the same hue when one exists | Background found through DOM ancestors only. Text positioned over a sibling image is reported as if on the colour behind it; the capture decides |
 | placeholder-contrast | Placeholder colour on the field, with the same fix | |
-| direction | The page against the picked direction: faces, ground, palette and its mixes, accent budget, type sizes, spacing base, radii, shadows, motion, avoid list ([contract.md](contract.md)) | Only with `--direction`. Widest width only |
+| direction | The page against the picked direction: faces, ground, palette and its mixes, accent budget, type sizes, spacing base, radii, shadows, motion, avoid list ([contract.md](contract.md)) | Only with `--direction`. The table is the widest width; findings come from every width, except the accent budget, spacing, avoid list and unused faces (widest only). Type-size and button-style budgets are counted at each width on its own |
 | survey | Across routes ([survey.md](survey.md)): the direction's type-size and button-style budgets on the union of routes, a theme that did not render, most routes landing on one page (a sign-in), a route that answered an HTTP error or did not load | Only in `survey.md`. Widest width, first colour scheme that rendered |
 | colour-vision | Two chromatic colours the page uses (fills, text, borders) that are clearly different with typical vision but nearly the same (dE under 0.04) under simulated protanopia, deuteranopia or tritanopia. Uncertain: it matters only if the two colours tell things apart | Full-severity dichromacy (Machado 2009); milder anomalous vision differs less |
 | overflow | The page scrolls sideways, and the outermost elements that cause it | |
@@ -152,6 +152,40 @@ Each `--state` (an open menu, a dialog, hover, focus, an error) is measured with
 - "nothing new measured" comes with how many more visible text elements the state showed than the page. For a click that changed nothing, it asks you to check the capture rather than calling the state clean.
 
 Write states for every surface that opens or changes in place: menus, dialogs, popovers, validation errors, empty and loading states. Measuring reads the page without scrolling, blurring or moving the pointer, so a menu that closes on scroll stays open while it is measured.
+
+### States with steps
+
+A state that needs more than one action goes in a JSON file, passed with `--states review/states.json` (alongside any `--state` flags):
+
+```json
+[
+  {"name": "signup-error", "width": 390, "steps": [
+    {"fill": "#email", "text": "not-an-email"},
+    {"click": "button[type=submit]"},
+    {"wait": "[role=alert]"}]},
+  {"name": "rates-submenu", "width": 1440, "steps": [{"click": "#more"}, {"click": "#rates"}]},
+  {"name": "search", "width": 1440, "steps": [
+    {"press": "Control+k"}, {"wait": "[role=dialog]", "timeout": 3000}, {"fill": "[role=dialog] input", "text": "harbour"}]}
+]
+```
+
+Each step is one object with one verb, whose value is a selector (Playwright syntax, so `text=Rates` and `>>` work):
+
+| Verb | Does | Also takes |
+|---|---|---|
+| `click`, `hover`, `focus`, `check` | Acts on the first match | |
+| `fill` | Types into a field | `text` (required) |
+| `select` | Chooses an option of a `<select>` | `value` (required) |
+| `press` | Presses a key such as `Escape`, `Enter` or `Control+k` | `on`: a selector to press it in; without it the key goes to the page |
+| `wait` | Waits until the selector is visible | `timeout` in milliseconds, 100 to 30000 (default 5000) |
+
+- The whole file is checked before the browser starts, and every problem is listed at once.
+- A state ends after its last step: when that step is a `wait`, it is measured as soon as the wait is met, otherwise after a short pause.
+- A step that fails (a selector that matches nothing, a wait that times out) is reported with its number, verb and selector, and the state is not measured.
+- A state whose steps load another page is noted, as with `--state`. One that changes the URL without loading a page (a client-side route: `pushState` or a hash) is measured and labelled "client route /path". This reaches routes that live only in an app's memory. Its findings are what the route adds to the page the steps started from; to audit the route as a page of its own, capture it by URL or with `survey`.
+- What is typed or chosen is never written down: evidence records "fill #email (12 characters)". Where the page shows the value back ("No account for …"), it is removed from evidence.json and evidence.md, for values of four characters or more (so a common word like `harbour` is also removed from the page's own text samples). Screenshots do show it, so type test values, never a real password.
+- On a signed-in app (`--storage-state`), a submit can create records. Use a test account on a local or staging server; capture prints a note when states type, choose or press keys while signed in. Steps are always written by you, never discovered.
+- A `--state` flag is a one-step state and gives the same evidence as the same step in a file.
 
 ## The run dossier
 
