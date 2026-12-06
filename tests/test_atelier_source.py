@@ -71,6 +71,12 @@ class SourceMaps(unittest.TestCase):
         self.assertEqual(at.map_lookup(smap, 0, 0), ("src/a.scss", 0, 0))
         self.assertEqual(at.map_lookup(dict(smap, sourceRoot="http://h/src/"), 0, 0), ("http://h/src/a.scss", 0, 0))
 
+    def test_an_unmapped_segment_ends_the_mapping_before_it(self):
+        # Line 0: column 0 maps to a.scss:0:0; column 10 starts unmapped code (a one-field segment, "U" = 10).
+        smap = {"version": 3, "sources": ["a.scss"], "mappings": "AAAA,U"}
+        self.assertEqual(at.map_lookup(smap, 0, 4), ("a.scss", 0, 0))
+        self.assertIsNone(at.map_lookup(smap, 0, 12))
+
     def test_a_map_is_decoded_once(self):
         smap = {"version": 3, "sources": ["a.scss"], "mappings": "AAAA;AACA,EAAE"}
         self.assertEqual(at.map_lookup(smap, 1, 4), ("a.scss", 1, 2))

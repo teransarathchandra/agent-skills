@@ -2536,7 +2536,8 @@ def _vlq(segment: str) -> List[int]:
 
 
 def _map_lines(smap: Dict) -> Optional[List[List[Tuple[int, int, int, int]]]]:
-    """A map's mappings decoded once, per generated line: (column, source, original line, original column)."""
+    """A map's mappings decoded once, per generated line: (column, source, original line, original column); source -1
+    where the code from that column on is unmapped."""
     if "\0lines" not in smap:
         mappings, lines = smap.get("mappings"), None
         if isinstance(mappings, str):
@@ -2552,6 +2553,8 @@ def _map_lines(smap: Dict) -> Optional[List[List[Tuple[int, int, int, int]]]]:
                         if len(v) >= 4:
                             src, oline, ocol = src + v[1], oline + v[2], ocol + v[3]
                             row.append((gcol, src, oline, ocol))
+                        else:  # a one-field segment: the generated code from here on maps to nothing
+                            row.append((gcol, -1, -1, -1))
                     lines.append(row)
             except KeyError:
                 lines = None
@@ -2567,7 +2570,7 @@ def map_lookup(smap: Dict, line: int, col: int) -> Optional[Tuple[str, int, int]
     for gcol, src, oline, ocol in (lines[line] if lines and 0 <= line < len(lines) else []):
         if gcol <= col:
             best = (src, oline, ocol)
-    if best is None or not 0 <= best[0] < len(sources) or not isinstance(sources[best[0]], str):
+    if best is None or best[0] < 0 or not 0 <= best[0] < len(sources) or not isinstance(sources[best[0]], str):
         return None
     root = smap.get("sourceRoot") if isinstance(smap.get("sourceRoot"), str) else ""
     name = sources[best[0]]
