@@ -14,22 +14,26 @@ import unittest
 from pathlib import Path
 
 try:  # `python -m unittest discover -s tests` puts tests/ on the path; `-m unittest tests.x` imports the package
-    from test_atelier_tools import FIXTURES, at, browser_available, measure
+    from test_atelier_tools import FIXTURES, at, browser_available, measure, text_group
 except ImportError:  # pragma: no cover
-    from tests.test_atelier_tools import FIXTURES, at, browser_available, measure
+    from tests.test_atelier_tools import FIXTURES, at, browser_available, measure, text_group
 
 DIRECTION = FIXTURES / "states-direction.json"
 TOKEN = "LEAK-me-7731"
+SPACED = "LEAK me 7731 skipper"  # a URL carries it as LEAK+me+7731+skipper
 STATES = [
+    {"name": "dismiss", "width": 1440, "steps": [{"click": "#dismiss"}]},
     {"name": "signup-error", "width": 1440, "steps": [{"fill": "#email", "text": TOKEN}, {"select": "#size", "value": "large"},
                                                      {"check": "#terms"}, {"click": "#send"}, {"wait": "#error"}]},
     {"name": "nested", "width": 1440, "steps": [{"click": "#more"}, {"click": "#sub-toggle"}]},
     {"name": "search", "width": 1440, "steps": [{"press": "Control+k"}, {"wait": "#search", "timeout": 2000},
-                                               {"fill": "#query", "text": "harbour"}]},
+                                               {"fill": "#query", "text": "slipway"}]},
     {"name": "settings", "width": 1440, "steps": [{"click": "#to-settings"}]},
     {"name": "away", "width": 1440, "steps": [{"click": "#away"}]},
     {"name": "broken", "width": 390, "steps": [{"click": "#more"}, {"click": "#nope"}]},
     {"name": "lookup", "width": 1440, "steps": [{"fill": "#berth", "text": TOKEN + "-berth"}, {"click": "#find"}]},
+    {"name": "gone", "width": 1440, "steps": [{"fill": "#who", "text": SPACED}, {"click": "#ask"}]},
+    {"name": "after-dismiss", "width": 1440, "steps": [{"hover": "#more"}]},
 ]
 
 
@@ -75,7 +79,7 @@ class Validate(unittest.TestCase):
     def test_a_clean_file(self):
         specs, errs = at.validate_states(STATES, [1440, 390])
         self.assertEqual(errs, [])
-        self.assertEqual([s["steps"][0]["verb"] for s in specs], ["fill", "click", "press", "click", "click", "click", "fill"])
+        self.assertEqual([s["steps"][0]["verb"] for s in specs], ["click", "fill", "click", "press", "click", "click", "click", "fill", "fill", "hover"])
 
     def test_a_state_flag_name_is_taken(self):
         _specs, errs = at.validate_states([{"name": "menu", "width": 390, "steps": [{"click": "#a"}]}], [390], taken=[("menu", 390)])
@@ -134,6 +138,9 @@ class Steps(unittest.TestCase):
         self.assertNotIn(TOKEN[:6], msg, "no fragment of the value survives the cut")
         self.assertNotIn("Call log", msg)
 
+    def test_redact_url_forms(self):
+        self.assertEqual(at.redact("GET /s?q=a+b%40c+d&x=1 and a b@c d and a%20b%40c%20d", ["a b@c d"]), "GET /s?q=…&x=1 and … and …")
+
     def test_scrub(self):
         secrets = at.typed_values([{"steps": [{"text": TOKEN}, {"value": "password"}, {"text": "abc"}, {"verb": "click"}]}])
         self.assertEqual(secrets, [TOKEN, "password"], "values under four characters match too much page text to remove")
@@ -179,6 +186,26 @@ class EveryWidth(unittest.TestCase):
         ev = at.build_evidence("http://x/", {1440: wide3, 390: crowded}, direction=d)
         scale = sorted((f["widths"], f["what"].split(";")[0]) for f in ev["findings"] if "type-scale" in f["key"])
         self.assertEqual(scale, [([390], "3 distinct type sizes (12, 16, 24)"), ([1440], "3 distinct type sizes (14, 16, 44)")])
+
+    def test_an_aspect_off_at_both_widths_is_not_narrower_only(self):
+        d = direction()
+        small = {"width": 390, "height": 844, "dpr": 1}
+
+        def radius(r, **over):
+            return measure(ground="#f4f1ea", anatomy={"radii": {r: {"count": 1, "selector": "div.card"}}, "controls": {}}, **over)
+        ev = at.build_evidence("http://x/", {1440: radius("12"), 390: radius("8", viewport=small)}, direction=d)
+        self.assertEqual({f["key"]: f["widths"] for f in ev["findings"] if "radius" in f["key"]},
+                         {"direction|radius|12": [1440], "direction|radius|8": [390]})
+        self.assertEqual(ev["direction"]["narrower"], [], "12px at 1440 and 8px at 390: radii are off at both")
+        # Off-palette colours are capped at the heaviest eight, ranked per width: the ninth at 1440 is first at 390.
+        hues = ["#0070f0", "#20a040", "#e0009a", "#7030a0", "#00a0a0", "#c09000", "#f05000", "#3040ff", "#40c080"]
+
+        def palette(weights, **over):
+            return measure(ground="#f4f1ea", text=[text_group(c, "#f4f1ea", chars=n, selector=f"p.c{i}") for i, (c, n) in enumerate(zip(hues, weights))], **over)
+        ev = at.build_evidence("http://x/", {1440: palette([100] * 8 + [1]), 390: palette([1] * 8 + [1000], viewport=small)}, direction=d)
+        keys = {f["key"]: f["widths"] for f in ev["findings"] if f["key"].startswith("direction|colour|")}
+        self.assertEqual(keys["direction|colour|#40c080"], [390], "ranked out at 1440, so a finding at 390 only")
+        self.assertEqual(ev["direction"]["narrower"], [], "the palette is off at 1440 too")
 
     def test_what_narrow_widths_do_not_answer_for(self):
         d = dict(direction(), accent_budget=0.05, spacing_base=8, avoid=["glass"])
@@ -268,6 +295,23 @@ class FlowsEndToEnd(unittest.TestCase):
         self.assertEqual((row["reloaded"], row["navigated"], row["measured"]), (True, None, True))
         self.assertIn("(fill #berth (18 characters) → click #find), the page loaded again: nothing new measured", self.md)
 
+    def test_each_state_has_its_own_storage(self):
+        self.assertLess(self.rows["dismiss"]["text_delta"], 0, "dismissing removes the notice")
+        self.assertEqual(self.rows["after-dismiss"]["text_delta"], 0, "a later state still has the notice: nothing stored leaked into it")
+
+    def test_an_error_page_is_logged_without_its_query(self):
+        self.assertEqual(self.rows["gone"]["navigated"], "/missing.html")
+        http = [k for k in self.keys if k.startswith("runtime|HTTP 404")]
+        self.assertEqual(len(http), 1, http)
+        self.assertTrue(http[0].endswith("/missing.html"), http[0])
+        self.assertIn("runtime|console error: signup rejected by the harbour office, booking form value: …", self.keys,
+                      "a console line that repeats a typed value, removed before the key is cut")
+        for f in self.root.rglob("*"):
+            if f.is_file() and f.suffix != ".png" and f.name != "states.json":
+                text = f.read_text(encoding="utf-8", errors="replace")
+                for form in (SPACED, "LEAK+me+7731", "LEAK%20me%207731"):
+                    self.assertNotIn(form, text, f)
+
     def test_a_failed_step(self):
         self.assertFalse(self.rows["broken"]["measured"])
         self.assertIn("runtime|state broken at 390: step 2 (click #nope) failed", " ".join(self.keys))
@@ -288,7 +332,9 @@ class FlowsEndToEnd(unittest.TestCase):
         self.assertIn('"… is not an email address"', self.md, "the page echoed it into faint text, and the contrast finding quotes it")
         for f in self.root.rglob("*"):
             if f.is_file() and f.suffix != ".png" and f.name != "states.json":
-                self.assertNotIn(TOKEN, f.read_text(encoding="utf-8", errors="replace"), f)
+                text = f.read_text(encoding="utf-8", errors="replace")
+                self.assertNotIn(TOKEN, text, f)
+                self.assertNotIn(TOKEN[:6], text, f"a fragment of the value in {f}")
 
     def test_the_dossier(self):
         run(["dossier", str(self.root)])

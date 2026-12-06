@@ -32,7 +32,7 @@ python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 
   [--scheme dark [--dark-class dark]] [--storage-state auth.json]
 ```
 
-For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each state (`--state` clicks, hovers or focuses one selector at a width; `--states` runs several steps; each from a fresh load so no earlier state leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
+For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each state (`--state` clicks, hovers or focuses one selector at a width; `--states` runs several steps; each from a fresh load in its own browser context, so no earlier state's click, focus, cookie or stored setting leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
 
 - Each state is measured as well as captured ([States](#states)). States that need more than one action (fill and submit a form, open a submenu, press a shortcut) go in a `--states` file ([States with steps](#states-with-steps)).
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
@@ -74,7 +74,7 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 | off-token | Rendered colours more than a just-noticeable difference (OKLab ΔE 0.02) from every colour custom property on `:root`; browser-default colours are named as such | Skipped, and says so, when the page has no colour tokens (Tailwind 3, inline styles) |
 | reduced-motion | Animations with no `prefers-reduced-motion` rule in readable stylesheets | Cross-origin stylesheets cannot be read (their custom properties are still read from the computed style, for off-token) |
 | hidden-after-load, overlay, measure | Text still invisible after scroll and settle (a broken reveal); a fixed element covering a quarter of the viewport (cookie banner, sticky bar); lines over 90 characters | Heuristics; all uncertain |
-| runtime | Console errors, page errors, HTTP 4xx and 5xx | |
+| runtime | Console errors, page errors, HTTP 4xx and 5xx | A failed request is listed by scheme, host and path: its query can carry a token or what a form sent |
 
 ## Pattern questions
 
@@ -183,7 +183,7 @@ Each step is one object with one verb, whose value is a selector (Playwright syn
 - A state ends after its last step: when that step is a `wait`, it is measured as soon as the wait is met, otherwise after a short pause.
 - A step that fails (a selector that matches nothing, a wait that times out) is reported with its number, verb and selector, and the state is not measured.
 - A state whose steps load another page is noted, as with `--state`. One whose steps load the same address again (a server-rendered form showing its errors; the query is ignored) is measured and labelled "the page loaded again". One that changes the URL without loading a page (a client-side route: `pushState` or a hash) is measured and labelled "client route /path". This reaches routes that live only in an app's memory. Its findings are what the route adds to the page the steps started from; to audit the route as a page of its own, capture it by URL or with `survey`.
-- What is typed or chosen is never written down: evidence records "fill #email (12 characters)". Where the page shows the value back ("No account for …") and a finding quotes that text, or a console line repeats it, it is removed, for values of four characters or more. Screenshots do show it, so type test values, never a real password.
+- What is typed or chosen is never written down: evidence records "fill #email (12 characters)". Where the page shows the value back ("No account for …") and a finding quotes that text, or a console line repeats it (as typed or percent-encoded in an address), it is removed, for values of four characters or more. A word typed in one state is removed from all finding text, so type distinctive values. Screenshots do show it, so type test values, never a real password.
 - On a signed-in app (`--storage-state`), a submit can create records. Use a test account on a local or staging server; capture prints a note whenever states run while signed in. Steps are always written by you, never discovered.
 - A `--state` flag is a one-step state and gives the same evidence as the same step in a file.
 

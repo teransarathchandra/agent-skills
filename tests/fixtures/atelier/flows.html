@@ -31,6 +31,7 @@
 <main>
   <h1>Harbour moorings</h1>
   <div class="card"><p>Book a mooring by the night or the season.</p></div>
+  <p id="notice">Moorings close at dusk. <button class="btn" id="dismiss" type="button">Got it</button></p>
   <button class="btn" id="more" type="button" aria-expanded="false" aria-controls="panel">More</button>
   <p><a id="to-settings" href="/settings">Your settings</a></p>
   <p><a id="away" href="theme-media.html">Tide times</a></p>
@@ -49,6 +50,12 @@
     <input id="berth" name="berth" type="text">
     <button class="btn" id="find" type="submit">Find</button>
   </form>
+  <!-- A search the server does not have: a 404 whose address carries what was typed. -->
+  <form id="gone" action="missing.html" method="get">
+    <label for="who">Skipper</label>
+    <input id="who" name="who" type="text">
+    <button class="btn" id="ask" type="submit">Ask</button>
+  </form>
   <div id="panel" hidden>
     <p>Moorings</p>
     <button class="btn" id="sub-toggle" type="button" aria-expanded="false" aria-controls="sub">Rates</button>
@@ -65,6 +72,12 @@
     button.addEventListener("click", function () { el.hidden = !el.hidden; button.setAttribute("aria-expanded", String(!el.hidden)); });
   }
   toggle(document.getElementById("more"), document.getElementById("panel"));
+  // A dismissed notice stays dismissed: a state that dismisses it must not change the states after it.
+  if (localStorage.getItem("notice-seen")) document.getElementById("notice").remove();
+  document.getElementById("dismiss").addEventListener("click", function () {
+    localStorage.setItem("notice-seen", "1");
+    document.getElementById("notice").remove();
+  });
   toggle(document.getElementById("sub-toggle"), document.getElementById("sub"));
   document.addEventListener("keydown", function (e) {
     if (e.key === "k" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); document.getElementById("search").hidden = false; }
@@ -79,6 +92,8 @@
   document.getElementById("signup").addEventListener("submit", function (e) {
     e.preventDefault();
     var v = document.getElementById("email").value;
+    // Long enough that the typed value straddles the 80 characters a runtime finding's key keeps.
+    console.error("signup rejected by the harbour office, booking form value: " + v);
     setTimeout(function () {
       var err = document.getElementById("error");
       err.textContent = v.indexOf("@") < 0 ? v + " is not an email address" : "";

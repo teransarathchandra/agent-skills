@@ -1300,12 +1300,14 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         wide = conformance.pop("findings")
         questions = conformance.pop("questions")
         narrow = narrow_conformance(viewports, direction, scheme)
-        # The table describes the widest width; this names what is off only at narrower ones, so each "off" has a finding.
-        wide_keys = {f["key"] for f in wide}
+        # The table describes the widest width; this names aspects off only at narrower ones, so each "off" has a
+        # finding. By aspect, not by finding: lists are capped and ranked per width (a colour ninth at 1440 can be
+        # eighth at 390), and a different radius at each width is the same aspect off at both.
+        wide_rules = {f["key"].split("|")[1] for f in wide}
         only: Dict[int, List[str]] = {}
         for f in narrow:
             rule = f["key"].split("|")[1]
-            if (f["key"].rsplit("|", 1)[0] if rule in PER_WIDTH_RULES else f["key"]) not in wide_keys:
+            if rule not in wide_rules:
                 aspect = RULE_ASPECTS.get(rule, rule)
                 if aspect not in only.setdefault(f["width"], []):
                     only[f["width"]].append(aspect)
@@ -1337,6 +1339,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     tok, token_note = token_findings(widest, widths[0])
     findings += tok
     for line in (console or [])[:10]:
+        line = line if len(line) <= 200 else (line[:12] + "…" + line[-110:] if line.startswith("HTTP ") else line[:200])
         findings.append(_finding("runtime", "measured", None, line, "console/network", key=f"runtime|{line[:80]}"))
     merged: Dict[str, Dict] = {}
     for f in findings:
@@ -1827,6 +1830,14 @@ def typed_values(specs: Sequence[Dict]) -> List[str]:
     return sorted((v for v in vals if isinstance(v, str) and len(v.strip()) >= 4), key=len, reverse=True)
 
 
+def redact(text: str, secrets: Sequence[str]) -> str:
+    """`text` without any typed value, as typed or as a URL carries it (percent-encoded, spaces as + or %20)."""
+    for v in secrets:
+        for form in dict.fromkeys((v, urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v), urllib.parse.quote(v))):
+            text = text.replace(form, "…")
+    return text
+
+
 def scrub(ev: Dict, secrets: Sequence[str]) -> Dict:
     """Evidence with typed values removed where the page can echo them back ("No account for name@example.com").
 
@@ -1836,9 +1847,7 @@ def scrub(ev: Dict, secrets: Sequence[str]) -> Dict:
         return ev
 
     def clean(text: str) -> str:
-        for v in secrets:
-            text = text.replace(v, "…")
-        return text
+        return redact(text, secrets)
     findings = []
     for f in ev.get("findings", []):
         f = dict(f, what=clean(f["what"]))
@@ -1875,9 +1884,7 @@ def run_steps(page, steps: Sequence[Dict]) -> None:
                     getattr(loc, verb)(timeout=5000)
         except Exception as exc:  # noqa: BLE001
             reason = (str(exc).splitlines() or [type(exc).__name__])[0]
-            for secret in (step.get("text"), step.get("value")):
-                if secret:
-                    reason = reason.replace(secret, "…")
+            reason = redact(reason, [x for x in (step.get("text"), step.get("value")) if x])
             raise StepFailed(i, step, reason[:120]) from None
 
 
@@ -1921,14 +1928,21 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
     states: Dict[str, Dict] = {}
     landed, status = "", None
-    for w in widths:
-        ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
+
+    def open_page(w: int):
+        c = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
         if init:
-            ctx.add_init_script(init)
-        page = ctx.new_page()
-        page.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:160]}"))
-        page.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:160]}"))
-        page.on("response", lambda r: r.status >= 400 and console.append(f"HTTP {r.status}: {r.url[-100:]}"))
+            c.add_init_script(init)
+        pg = c.new_page()
+        # Kept whole here and cut when evidence is built, so a typed value is removed before any cut can split it.
+        pg.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:4000]}"))
+        pg.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:4000]}"))
+        # Scheme, host and path: a query can carry a token or what a form sent.
+        pg.on("response", lambda r: r.status >= 400 and console.append(f"HTTP {r.status}: {_bare(r.url).split('?')[0]}"))
+        return c, pg
+
+    for w in widths:
+        ctx, page = open_page(w)
         resp = page.goto(url, wait_until="load", timeout=args.timeout * 1000)
         if not landed:
             landed, status = page.url, (resp.status if resp is not None else None)
@@ -1980,6 +1994,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
                         cdp.detach()
                     except Exception:  # noqa: BLE001
                         pass
+        width_page = page
         specs = getattr(args, "state_specs", None)
         if specs is None:
             specs = [state_spec(f) for f in args.state]
@@ -1987,53 +2002,59 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             if spec["width"] != w:
                 continue
             name, steps = spec["name"], spec["steps"]
-            # Each state starts from a fresh load, so no earlier click, hover or focus leaks into it.
-            page.goto(url, wait_until="load", timeout=args.timeout * 1000)
-            _settle(page, min(args.settle, 600))
-            page.mouse.move(0, 0)
-            here = page.url  # where the load landed (after any redirect): the state is of this page
-            # A marker on this document: gone after the steps means a new page loaded; still there with a new URL means
-            # the app changed route in place (pushState, a hash route), which is a state of this page and is measured.
-            marker = f"atelier-{w}-{name}"
-            last = steps[-1]
-            st: Dict = {"width": w, "action": last["verb"] if len(steps) == 1 else "steps",
-                        "selector": last.get("on") or last[last["verb"]], "steps": [describe_step(x) for x in steps]}
-            # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
-            states[name if sum(x["name"] == name for x in specs) == 1 else f"{name}-{w}"] = st
+            # Each state starts from a fresh load in its own browser context, so no earlier click, hover or focus, and no
+            # cookie or stored setting an earlier state wrote (a dismissed banner, a chosen theme), leaks into it.
+            sctx, page = open_page(w)
             try:
+                page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+                _settle(page, min(args.settle, 600))
+                page.mouse.move(0, 0)
+                here = page.url  # where the load landed (after any redirect): the state is of this page
+                # A marker on this document: gone after the steps means a new page loaded; still there with a new URL means
+                # the app changed route in place (pushState, a hash route), which is a state of this page and is measured.
+                marker = f"atelier-{w}-{name}"
+                last = steps[-1]
+                st: Dict = {"width": w, "action": last["verb"] if len(steps) == 1 else "steps",
+                            "selector": last.get("on") or last[last["verb"]], "steps": [describe_step(x) for x in steps]}
+                # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
+                states[name if sum(x["name"] == name for x in specs) == 1 else f"{name}-{w}"] = st
                 try:
-                    page.evaluate("m => { window.__atelierDocument = m; }", marker)
-                except Exception:  # noqa: BLE001 - a late redirect or reload replaced the document: mark the one it settled on
-                    page.wait_for_load_state("load", timeout=args.timeout * 1000)
-                    here = page.url
-                    page.evaluate("m => { window.__atelierDocument = m; }", marker)
-                run_steps(page, steps)
-                if steps[-1]["verb"] != "wait":
-                    page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
-                sshot = out / f"{w}-{name}.png"
-                page.screenshot(path=str(sshot))
-                captures[f"{w} {name}"] = str(sshot)
-                try:
-                    same_document = page.evaluate("() => window.__atelierDocument") == marker
-                except Exception:  # noqa: BLE001 - the context was destroyed by a navigation still under way
-                    page.wait_for_load_state("load", timeout=args.timeout * 1000)
-                    same_document = False
-                if not same_document and not _same_page(page.url, here):
-                    # Another page is not a state of this one. Path only: a query can carry a token.
-                    st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
-                else:
-                    if not same_document:
-                        # The same page loaded again, as a server-rendered form does when it shows its errors.
-                        st["reloaded"] = True
-                    elif not _same_url(page.url, here):
-                        st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
-                    st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
-            except StepFailed as exc:
-                console.append(f"state {name} at {w}: {exc}")
-            except Exception as exc:  # noqa: BLE001
-                console.append(f"state {name} at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
+                    try:
+                        page.evaluate("m => { window.__atelierDocument = m; }", marker)
+                    except Exception:  # noqa: BLE001 - a late redirect or reload replaced the document: mark the one it settled on
+                        page.wait_for_load_state("load", timeout=args.timeout * 1000)
+                        here = page.url
+                        page.evaluate("m => { window.__atelierDocument = m; }", marker)
+                    run_steps(page, steps)
+                    if steps[-1]["verb"] != "wait":
+                        page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
+                    sshot = out / f"{w}-{name}.png"
+                    page.screenshot(path=str(sshot))
+                    captures[f"{w} {name}"] = str(sshot)
+                    try:
+                        same_document = page.evaluate("() => window.__atelierDocument") == marker
+                    except Exception:  # noqa: BLE001 - the context was destroyed by a navigation still under way
+                        page.wait_for_load_state("load", timeout=args.timeout * 1000)
+                        same_document = False
+                    if not same_document and not _same_page(page.url, here):
+                        # Another page is not a state of this one. Path only: a query can carry a token.
+                        st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
+                    else:
+                        if not same_document:
+                            # The same page loaded again, as a server-rendered form does when it shows its errors.
+                            st["reloaded"] = True
+                        elif not _same_url(page.url, here):
+                            st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
+                        st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
+                except StepFailed as exc:
+                    console.append(f"state {name} at {w}: {exc}")
+                except Exception as exc:  # noqa: BLE001
+                    console.append(f"state {name} at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
+            finally:
+                sctx.close()
+        page = width_page
         if args.pseudo_locale and w in (max(widths), min(widths)):
-            page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
+            page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a fresh load after the focus probe
             _settle(page, args.settle)
             _measure(page, script, "atelierPseudoLocalize()")
             page.wait_for_timeout(200)
@@ -2133,11 +2154,13 @@ def cmd_capture(args) -> int:
     if not _same_url(raw["landed"], url):
         # Scheme, host and path only: a redirect's query or fragment can carry a token.
         setup = setup + [f"landed on {_bare(raw['landed']).split('?')[0]}"]
-    ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
-                        captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup,
-                        states=raw["states"])
-    # The steps' own descriptions never hold a typed value; this removes it where the page showed it back.
-    return _write_evidence(scrub(ev, typed_values(args.state_specs)), out, args.compare)
+    # The steps' own descriptions never hold a typed value; this removes it where the page showed it back, from console
+    # lines before they are cut into findings and from finding text after.
+    typed = typed_values(args.state_specs)
+    ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=[redact(x, typed) for x in raw["console"]],
+                        pseudo=raw["pseudo"], captures=raw["captures"], direction=direction, references=references,
+                        scheme=args.scheme, setup=setup, states=raw["states"])
+    return _write_evidence(scrub(ev, typed), out, args.compare)
 
 
 def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
