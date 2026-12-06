@@ -66,6 +66,18 @@ class SourceMaps(unittest.TestCase):
             self.assertEqual(src, "cards.scss")
             self.assertIn(needle, scss[line])
 
+    def test_source_root_is_joined_as_a_path(self):
+        smap = {"version": 3, "sourceRoot": "src", "sources": ["a.scss"], "mappings": "AAAA"}
+        self.assertEqual(at.map_lookup(smap, 0, 0), ("src/a.scss", 0, 0))
+        self.assertEqual(at.map_lookup(dict(smap, sourceRoot="http://h/src/"), 0, 0), ("http://h/src/a.scss", 0, 0))
+
+    def test_a_map_is_decoded_once(self):
+        smap = {"version": 3, "sources": ["a.scss"], "mappings": "AAAA;AACA,EAAE"}
+        self.assertEqual(at.map_lookup(smap, 1, 4), ("a.scss", 1, 2))
+        with mock.patch.object(at, "_vlq", side_effect=AssertionError("decoded again")):
+            self.assertEqual(at.map_lookup(smap, 1, 0), ("a.scss", 1, 0))
+            self.assertIsNone(at.map_lookup(smap, 7, 0))
+
     def test_vlq(self):
         self.assertEqual(at._vlq("AAAA"), [0, 0, 0, 0])
         self.assertEqual(at._vlq("D"), [-1])
@@ -126,6 +138,9 @@ class SourceMaps(unittest.TestCase):
         try:
             self.assertIn("over 5 MB", at._fetch_map(base + "/a.css", "sized.map", base + "/")[1])
             self.assertEqual(at._fetch_map(base + "/a.css", "small.map", base + "/")[0]["sources"], ["a.scss"])
+            # The same origin written another way (the host's case) is the captured site.
+            port = srv.server_address[1]
+            self.assertEqual(at._fetch_map(f"http://localhost:{port}/a.css", "small.map", f"http://LocalHost:{port}/")[0]["sources"], ["a.scss"])
             data, why = at._fetch_map(base + "/a.css", "endless.map", base + "/")
             self.assertIsNone(data)
             self.assertIn("over 5 MB", why)
@@ -154,6 +169,9 @@ class Paths(unittest.TestCase):
         # Another machine's path (a dev server in a container): never whole.
         self.assertEqual(at.project_path("/home/someone/proj/src/a.scss", target), "…/src/a.scss")
         self.assertEqual(at.project_path("data:text/css,a{}", target), "data:")
+        self.assertEqual(at.project_path("C:\\Users\\someone\\proj\\src\\a.scss", target), "…/src/a.scss")
+        # The same origin however it is written: host case and a default port do not matter.
+        self.assertEqual(at.project_path("HTTPS://Example.com:443/a.css", "https://example.com/"), "/a.css")
         self.assertEqual(at.project_path("src/a.scss\n::error::x", target), "src/a.scss ::error::x")
 
 
@@ -178,6 +196,10 @@ class Cascade(unittest.TestCase):
         layered = {"matchedCSSRules": [rule(".a", decl("border-radius", "3px", True), layers=["base"]),
                                        rule(".a", decl("border-radius", "9px", True), layers=["theme"])]}
         self.assertEqual(self.winner(layered)[1], "3px !important")  # important declarations reverse layer order
+        one_layer = {"matchedCSSRules": [rule(".a", decl("border-radius", "3px", True), layers=["base"]),
+                                         rule(".a.b", decl("border-radius", "5px", True), layers=["base"]),
+                                         rule(".a", decl("border-radius", "9px", True), layers=["theme"])]}
+        self.assertEqual(self.winner(one_layer)[0], ".a.b")  # within the winning layer, the last rule
         ua = {"matchedCSSRules": [rule("mark", decl("border-radius", "1px", ranged=False), origin="user-agent")]}
         self.assertEqual(self.winner(ua)[0], "mark")
         unranged = {"matchedCSSRules": [rule(".a", decl("border-radius", "4px", ranged=False))]}
@@ -336,7 +358,7 @@ class SourceEndToEnd(unittest.TestCase):
     def test_each_colour_check_traces_the_element_it_names(self):
         # One pink: a 3px dot (fills under 16px² do not count for the direction's colour check) and a frame's border.
         # The direction names the frame and the token check the dot; each traces the element it names.
-        self.assertSource("html > body > p.frame", ".frame", "/styles/source.css", 40, check="direction", property="border-top-color")
+        self.assertSource("html > body > p.frame.w", ".frame", "/styles/source.css", 40, check="direction", property="border-top-color")
         self.assertSource("body > p > span.dot", ".dot", "/styles/source.css", 37, check="off-token")
         self.assertSource("html > body > p.bg", ".bg", "/styles/source.css", 24, check="off-token")
 
@@ -353,6 +375,22 @@ class SourceEndToEnd(unittest.TestCase):
         f = next(f for f in self.ev["findings"] if f["where"] == "html > body > p.mw.r")
         self.assertEqual((f["source_at"]["390"]["selector"], f["source_at"]["390"]["line"]), (".mw.r", 46))
         self.assertIn("; at 390: `.mw.r` in /styles/source.css:46", self.md)
+
+    def test_the_measured_side_and_corner_are_the_ones_traced(self):
+        # The left border is wider, but the colour measured is the top's.
+        self.assertSource("html > body > p.frame.w", ".frame", "/styles/source.css", 40, check="direction", property="border-top-color")
+        # 27px is the top left; the other corners are 29px.
+        self.assertSource("html > body > p.two.k", ".two.k", "/styles/source.css", 49, property="border-top-left-radius")
+
+    def test_an_input_is_traced(self):
+        self.assertSource("body > p > input.fld", ".fld", "/styles/source.css", 50)
+
+    def test_inherit_is_walked_past_for_any_property(self):
+        s = self.assertSource("body > div.par > p.kid.r", ".par", "/styles/source.css", 51)
+        self.assertEqual(s["inherited"], 1)
+
+    def test_the_last_important_rule_in_the_winning_layer(self):
+        self.assertSource("html > body > p.li.v", ".li.v", "/styles/source.css", 53)
 
     def test_inherit_is_never_the_source(self):
         # `a { color: inherit }` would reproduce any colour; the colour is decided by .dim-zone.
@@ -380,6 +418,9 @@ class SourceEndToEnd(unittest.TestCase):
     def test_a_state_is_traced_in_its_own_context(self):
         f = next(f for f in self.ev["findings"] if f["key"] == "state|drawer|direction|radius|14")
         self.assertEqual((f["source"]["selector"], f["source"]["file"], f["source"]["line"]), (".drawer", "/styles/source.css", 34))
+
+    def test_measurements_keep_no_traces(self):
+        self.assertFalse([w for w, m in self.ev["viewports"].items() if "sources" in m])
 
     def test_tracing_changes_no_key_and_no_text(self):
         strip = lambda ev: sorted((f["key"], f["what"], f["where"]) for f in ev["findings"])

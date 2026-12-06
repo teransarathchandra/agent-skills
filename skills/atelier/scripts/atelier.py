@@ -421,7 +421,7 @@ def colour_sources(m: Dict, min_area: float = 0) -> Dict[str, Tuple[Optional[int
         if f["area"] >= min_area:
             out.setdefault(f["colour"], (f.get("ref"), "background-image" if f.get("gradient") else "background-color"))
     for b in m.get("borders", []):
-        out.setdefault(b["colour"], (b.get("ref"), "border-color"))
+        out.setdefault(b["colour"], (b.get("ref"), "border-top-color"))  # measure.js reads the top border
     return out
 
 
@@ -1167,7 +1167,7 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
                 ", ".join(f"{k}{'' if k == 'pill' else 'px'} x{v['count']}" for k, v in sorted(seen.items())) or "none", "ok" if not bad else "off")
             for k, v in bad:
                 trace_hint(find("radius", "measured", f"corner radius {k}{'' if k == 'pill' else 'px'} on {v['count']} element(s); the direction allows {listed}",
-                                v["selector"], key=k), v.get("ref"), "border-radius")
+                                v["selector"], key=k), v.get("ref"), v.get("corner") or "border-radius")
     if d.get("shadows") in ("none", "subtle"):
         stance = d["shadows"]
         bad: Dict[str, List[str]] = {}  # kind -> selectors: box-shadow, drop-shadow (filter), text-shadow
@@ -1406,7 +1406,8 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         "anatomy": anatomy,
         "benchmark": ({"references": [{"label": label, "width": w} for label, _, w in references],
                        "rows": benchmark(anatomy, [(label, s) for label, s, _ in references])} if references else None),
-        "viewports": {str(w): viewports[w] for w in widths},
+        # Traces live on the findings that use them; the measurement keeps none (each would be stored twice).
+        "viewports": {str(w): {k: v for k, v in viewports[w].items() if k != "sources"} for w in widths},
         "focus": focus or [],
         "states": state_rows,
     }
@@ -2453,7 +2454,9 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str], accepted: Optio
 # value is recorded as not traced.
 TRACE_FAMILIES: Dict[str, Tuple[str, ...]] = {
     "border-radius": ("border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"),
-    "border-color": ("border-top-color", "border-right-color", "border-bottom-color", "border-left-color"),
+    # One corner or side: the one measure.js measured for the finding.
+    **{c: (c,) for c in ("border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius",
+                         "border-bottom-left-radius", "border-top-color")},
     "box-shadow": ("box-shadow",), "text-shadow": ("text-shadow",), "filter": ("filter",), "color": ("color",),
     "background-color": ("background-color",), "background-image": ("background-image",),
 }
@@ -2489,13 +2492,23 @@ TRACE_JS = """([ref, up, longhands, declared]) => {
   const cs = getComputedStyle(el);
   const out = {computed: {}, resolved: null, vars: {}};
   for (const p of longhands) out.computed[p] = cs.getPropertyValue(p);
-  out.borders = ["top", "right", "bottom", "left"].map(s => parseFloat(cs.getPropertyValue("border-" + s + "-width")) || 0);
   if (declared) {
     const probe = document.createElement("atelier-probe");
     probe.style.setProperty(declared[0], declared[1]);
     el.appendChild(probe);
     out.resolved = getComputedStyle(probe).getPropertyValue(declared[2]);
     probe.remove();
+    if (!out.resolved && el.parentNode) {
+      // Children of some elements (input, select) are never styled: a sibling with the context the value uses.
+      const twin = document.createElement("atelier-probe");
+      for (const v of declared[3] || []) twin.style.setProperty(v, cs.getPropertyValue(v));
+      twin.style.setProperty("font-size", cs.fontSize);
+      twin.style.setProperty("color", cs.color);
+      twin.style.setProperty(declared[0], declared[1]);
+      el.parentNode.insertBefore(twin, el.nextSibling);
+      out.resolved = getComputedStyle(twin).getPropertyValue(declared[2]);
+      twin.remove();
+    }
   }
   for (const v of (declared && declared[3]) || []) out.vars[v] = cs.getPropertyValue(v).trim();
   return out;
@@ -2522,35 +2535,55 @@ def _vlq(segment: str) -> List[int]:
     return out
 
 
+def _map_lines(smap: Dict) -> Optional[List[List[Tuple[int, int, int, int]]]]:
+    """A map's mappings decoded once, per generated line: (column, source, original line, original column)."""
+    if "\0lines" not in smap:
+        mappings, lines = smap.get("mappings"), None
+        if isinstance(mappings, str):
+            lines, src, oline, ocol = [], 0, 0, 0
+            try:
+                for text in mappings.split(";"):
+                    gcol, row = 0, []
+                    for seg in text.split(",") if text else []:
+                        v = _vlq(seg)
+                        if not v:
+                            continue
+                        gcol += v[0]
+                        if len(v) >= 4:
+                            src, oline, ocol = src + v[1], oline + v[2], ocol + v[3]
+                            row.append((gcol, src, oline, ocol))
+                    lines.append(row)
+            except KeyError:
+                lines = None
+        smap["\0lines"] = lines
+    return smap["\0lines"]
+
+
 def map_lookup(smap: Dict, line: int, col: int) -> Optional[Tuple[str, int, int]]:
     """Source map v3: the original (source, line, column), all 0-based, for a generated position; None when unmapped."""
-    mappings = smap.get("mappings")
     sources = smap.get("sources") or []
-    if not isinstance(mappings, str):
-        return None
-    src = oline = ocol = 0
+    lines = _map_lines(smap)
     best = None
-    for gl, text in enumerate(mappings.split(";")):
-        gcol = 0
-        for seg in text.split(",") if text else []:
-            try:
-                v = _vlq(seg)
-            except KeyError:
-                return None
-            if not v:
-                continue
-            gcol += v[0]
-            if len(v) >= 4:
-                src, oline, ocol = src + v[1], oline + v[2], ocol + v[3]
-            if gl == line and gcol <= col and len(v) >= 4:
-                best = (src, oline, ocol)
-        if gl >= line:
-            break
+    for gcol, src, oline, ocol in (lines[line] if lines and 0 <= line < len(lines) else []):
+        if gcol <= col:
+            best = (src, oline, ocol)
     if best is None or not 0 <= best[0] < len(sources) or not isinstance(sources[best[0]], str):
         return None
     root = smap.get("sourceRoot") if isinstance(smap.get("sourceRoot"), str) else ""
-    return (root + sources[best[0]] if root and not sources[best[0]].startswith(("/", "http", "webpack:")) else sources[best[0]],
-            best[1], best[2])
+    name = sources[best[0]]
+    if root and not name.startswith(("/", "webpack:")) and "://" not in name:
+        name = (root if root.endswith("/") else root + "/") + name
+    return name, best[1], best[2]
+
+
+def _origin(url: str) -> Tuple[str, str, Optional[int]]:
+    """Scheme, host and port, as browsers compare origins: the host's case and a default port do not matter."""
+    u = urllib.parse.urlsplit(url)
+    try:
+        port = u.port
+    except ValueError:
+        port = -1
+    return u.scheme.lower(), (u.hostname or ""), port or {"http": 80, "https": 443}.get(u.scheme.lower())
 
 
 def project_path(path_or_url: str, target: str) -> str:
@@ -2561,8 +2594,10 @@ def project_path(path_or_url: str, target: str) -> str:
     text = re.sub(r"^webpack://[^/]*/", "", text)
     u = urllib.parse.urlsplit(text)
     if u.scheme in ("http", "https"):
-        t = urllib.parse.urlsplit(target)
-        return u.path or "/" if (u.scheme, u.netloc) == (t.scheme, t.netloc) else _bare(text).split("?")[0]
+        return u.path or "/" if _origin(text) == _origin(target) else _bare(text).split("?")[0]
+    if len(u.scheme) == 1 or text.startswith("\\"):  # a Windows path (C:\\…), from a map or a dev server
+        parts = [x for x in re.split(r"[\\/]", text) if x]
+        return "…/" + "/".join(parts[-2:])
     if u.scheme == "file":
         text = urllib.parse.unquote(u.path)
     elif u.scheme:  # data:, about:, chrome: and the like name no file
@@ -2592,8 +2627,8 @@ def _fetch_map(sheet_url: str, map_url: str, target: str) -> Tuple[Optional[Dict
             head, _, body = full.partition(",")
             raw = base64.b64decode(body) if head.endswith(";base64") else urllib.parse.unquote_to_bytes(body)
         else:
-            m, t = urllib.parse.urlsplit(full), urllib.parse.urlsplit(target)
-            if m.scheme not in ("http", "https") or (m.scheme, m.netloc) != (t.scheme, t.netloc):
+            m = urllib.parse.urlsplit(full)
+            if m.scheme not in ("http", "https") or _origin(full) != _origin(target):
                 return None, "its source map is not on the captured site, so it was not read"
             opener = urllib.request.build_opener(_NoRedirect)
             with opener.open(urllib.request.Request(full, headers={"User-Agent": "atelier"}), timeout=5) as r:
@@ -2704,8 +2739,14 @@ class Tracer:
         if inline_imp:
             return inline_imp[0], inline_imp[1], True
         if important:
+            # Important layered rules reverse layer order: the first layer wins, and within it the last rule
+            # (specificity and source order still apply). Unlayered important rules lose to every layer.
             layered = [x for x in important if x[0].get("layers")]
-            pick = layered[0] if layered else important[-1]
+            if layered:
+                first = _layer_names(layered[0][0])
+                pick = [x for x in layered if _layer_names(x[0]) == first][-1]
+            else:
+                pick = important[-1]
             return pick[0], pick[1], True
         if normal:
             return normal[-1][0], normal[-1][1], False
@@ -2722,21 +2763,20 @@ class Tracer:
             if probe is None:
                 return {"traced": False, "why": "the element was gone"}
             comp = probe["computed"]
-            if family == "border-radius":
+            if family == "border-radius":  # no corner named: the largest
                 longhand = max(longhands, key=lambda p: _px(comp.get(p)))
-            elif family == "border-color":
-                longhand = longhands[max(range(4), key=lambda i: probe["borders"][i])]
             else:
                 longhand = longhands[0]
             names = _SETTERS[longhand]
-            # Text colour inherits: the nearest of the element and its ancestors that decides it. `inherit`, `unset`
-            # and `currentColor` defer to the parent, and a probe would reproduce them by construction, so they are
-            # walked past, never reported as the source.
-            entries = [matched] + (list(matched.get("inherited") or []) if family == "color" else [])
+            # A value taken from the parent (`inherit`; for text colour also `unset` and `currentColor`, and colour
+            # inherits by default) is decided by an ancestor. A probe inside the element would reproduce it by
+            # construction, so such a declaration is walked past, never reported as the source.
+            defers = DEFERS if family == "color" else {"inherit"}
+            entries = [matched] + list(matched.get("inherited") or [])
             found, up = None, 0
             for up, entry in enumerate(entries):
                 found = self._winner(entry, names)
-                if found and family == "color" and _keyword(found[1]["value"]) in DEFERS:
+                if found and _keyword(found[1]["value"]) in defers:
                     found = None
                     continue
                 if found or family != "color":
@@ -2778,6 +2818,10 @@ class Tracer:
 
 
 DEFERS = {"inherit", "unset", "currentcolor", "revert", "revert-layer"}
+
+
+def _layer_names(rule: Dict) -> Tuple[str, ...]:
+    return tuple(one_line((layer or {}).get("text", "")) for layer in rule.get("layers") or [])
 
 
 def _keyword(value: str) -> str:

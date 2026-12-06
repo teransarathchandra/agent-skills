@@ -341,13 +341,17 @@
     }
     var CORNERS = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"];
     /** Each corner's radius in px (percentages resolve against the box; 50% or more is a pill), as distinct keys. */
-    function radiiOf(cs, r) {
+    function radiiOf(cs, r, corners) {
       var keys = [];
       CORNERS.forEach(function (prop) {
         var v = cs[prop] || "0";
         var px = /%$/.test(v.split(" ")[0]) ? parseFloat(v) / 100 * Math.min(r.width, r.height) : parseFloat(v) || 0;
         var k = px > 0 && px >= Math.min(r.width, r.height) / 2 - 1 ? "pill" : String(Math.round(px));
-        if (keys.indexOf(k) === -1) keys.push(k);
+        if (keys.indexOf(k) === -1) {
+          keys.push(k);
+          // The first corner with this radius, as a CSS property: the one a trace should follow.
+          if (corners) corners[k] = prop.replace(/[A-Z]/g, function (c) { return "-" + c.toLowerCase(); });
+        }
       });
       return keys;
     }
@@ -375,8 +379,9 @@
       var bordered = bw > 0 && cs.borderTopStyle !== "none" && bc && bc[3] >= 0.5;
       var shadowed = (cs.boxShadow && cs.boxShadow !== "none") || /drop-shadow\(/.test(cs.filter || "");
       if ((painted || bordered || shadowed) && Math.min(r.width, r.height) >= 8) {
-        radiiOf(cs, r).forEach(function (rk) {
-          if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el), ref: refOf(el) };
+        var corners = {};
+        radiiOf(cs, r, corners).forEach(function (rk) {
+          if (!out.radii[rk]) out.radii[rk] = { count: 0, selector: selectorOf(el), ref: refOf(el), corner: corners[rk] };
           out.radii[rk].count++;
         });
       }
