@@ -69,7 +69,7 @@ For each pass:
 3. Rank the findings by impact on the user and on the identity. Material issues first: broken layout, unreadable text, wrong hierarchy, a missing state, an identity failure. Cosmetic notes last.
 4. Fix the material findings in one batch. Do not change things the review did not raise just to look busy, and do not weaken the strongest element it named.
 5. Recapture the same viewports and states into the next pass folder, with `--compare` pointing at the previous `evidence.json`.
-6. Compare before and after for each fix: improved, unchanged, or regressed, using the captures and evidence.md's resolved, new and persisting lists. A regression, or a new measured finding, is fixed before anything else.
+6. Compare before and after for each fix: improved, unchanged, or regressed, using the captures and evidence.md's resolved, new and persisting lists. A regression, or a new measured finding, is fixed before anything else. A measured finding that should stay goes in `review/accepted.json` with its reason ([ci.md](ci.md)), never only in the report's prose; it is then listed as accepted, not open.
 
 After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. The verification review's open findings go in the report as remaining issues.
 

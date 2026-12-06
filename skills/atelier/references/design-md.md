@@ -34,7 +34,7 @@ What it is, who uses it, surface types, intended feeling (from the product summa
 
 ### Direction
 Concept (one or two sentences). Personality, with the avoid list. Signature.
-Contract: where the picked direction is kept (`review/directions.json`, or a committed copy of the picked entry such as `design/direction.json` when review/ is not kept).
+Contract: where the picked direction is kept (`review/directions.json`, or a committed copy of the picked entry such as `design/direction.json` when review/ is not kept). Also where accepted findings (`accepted.json`) and any CI gate baseline are kept ([ci.md](ci.md)).
 
 ### References
 Each reference and the principle taken from it.

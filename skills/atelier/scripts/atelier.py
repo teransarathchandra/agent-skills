@@ -1393,8 +1393,35 @@ def _cell(text: str) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
+def _code(text: str) -> str:
+    """A key as inline code outside a table: one line, and no backtick to end the span early."""
+    return "`" + " ".join(str(text).split()).replace("`", "'") + "`"
+
+
+def accepted_markdown(acc: Optional[Dict]) -> List[str]:
+    """The decisions in accepted.json, as they stand against this evidence."""
+    if not acc or not any(acc.values()):
+        return []
+    lines = []
+    if acc["accepted"]:
+        lines += ["", f"## Accepted: {len(acc['accepted'])}", "",
+                  "Measured findings left on purpose, with the reason recorded in accepted.json. They are not open.", "",
+                  "| Check | What | Reason | Until |", "|---|---|---|---|"]
+        lines += [f"| {a['check']} | {_cell(a['what'])} | {_cell(a['reason'])} | {a.get('until') or ''} |" for a in acc["accepted"]]
+    if acc["refused"]:
+        lines += ["", "Not accepted, because accessibility is never traded for decoration (they stay in Findings): "
+                  + "; ".join(f"{_code(a['key'])} ({a['basis']})" for a in acc["refused"]) + "."]
+    if acc["expired"]:
+        lines += ["", "Acceptances past their date, so open again: "
+                  + "; ".join(f"{_code(a['key'])} (until {a['until']})" for a in acc["expired"]) + "."]
+    if acc["stale"]:
+        lines += ["", "Acceptances no finding matches any more (remove them from accepted.json): "
+                  + "; ".join(_code(a["key"]) for a in acc["stale"]) + "."]
+    return lines
+
+
 def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = "") -> str:
-    fnd = ev["findings"]
+    fnd = open_findings(ev)
     measured = sum(f["confidence"] == "measured" for f in fnd)
     uncertain = sum(f["confidence"] == "uncertain" for f in fnd)
     widest = ev["viewports"][str(ev["widths"][0])]
@@ -1423,6 +1450,7 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             lines.append(f"\n{len(fnd) - MAX_ROWS} more in evidence.json.")
     else:
         lines.append("None.")
+    lines += accepted_markdown(ev.get("accepted"))
     dc = ev.get("direction")
     if dc:
         off = sum(r["result"] == "off" for r in dc["rows"])
@@ -2085,7 +2113,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
         pg.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:4000]}"))
         # Scheme, host and path: a query can carry a token or what a form sent.
         pg.on("response", lambda r: r.status >= 400 and _request_id(r.request) not in routed
-              and console.append(f"HTTP {r.status}: {_bare(r.url).split('?')[0]}"))
+              and console.append(f"HTTP {r.status}: {failed_address(r.url, url)}"))
         return c, pg
 
     for w in widths:
@@ -2297,6 +2325,7 @@ def _check_setup(args, schemes: Sequence[Optional[str]]) -> None:
 
 def cmd_capture(args) -> int:
     direction, references = _context_inputs(args)
+    accepted = load_accepted(args.accepted)  # before the browser starts: a typo found after the capture wastes it
     widths = [int(w) for w in args.widths.split(",")]
     seen: List[Tuple[str, int]] = []
     for sw, name, _action, _sel in args.state:
@@ -2329,24 +2358,231 @@ def cmd_capture(args) -> int:
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=[redact(x, typed) for x in raw["console"]],
                         pseudo=raw["pseudo"], captures=raw["captures"], direction=direction, references=references,
                         scheme=args.scheme, setup=setup, states=raw["states"])
-    return _write_evidence(scrub(ev, typed), out, args.compare)
+    return _write_evidence(scrub(ev, typed), out, args.compare, accepted)
 
 
-def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
+def _write_evidence(ev: Dict, out: Path, compare: Optional[str], accepted: Optional[List[Dict]] = None) -> int:
+    if accepted:
+        ev["accepted"] = apply_accepted(ev, accepted, _dt.date.today())
+        for a in ev["accepted"]["refused"]:
+            print(f"atelier: {a['key']} is an accessibility finding ({a['basis']}) and cannot be accepted; it stays open.",
+                  file=sys.stderr)
     diff = None
     if compare:
         diff = diff_evidence(json.loads(Path(compare).read_text(encoding="utf-8")), ev)
     (out / "evidence.json").write_text(json.dumps(ev, indent=1), encoding="utf-8")
     (out / "evidence.md").write_text(render_markdown(ev, diff, compare or ""), encoding="utf-8")
     update_state(out, out / "evidence.md")
-    measured = sum(f["confidence"] == "measured" for f in ev["findings"])
+    measured = sum(f["confidence"] == "measured" for f in open_findings(ev))
+    n_acc = len(accepted_keys(ev))
     off = sum(r["result"] == "off" for r in ev["direction"]["rows"]) if ev.get("direction") else None
     narrower = sum(len(n["aspects"]) for n in (ev.get("direction") or {}).get("narrower") or [])
-    print(f"{out / 'evidence.md'}: {measured} measured, {len(ev['findings']) - measured} uncertain finding(s), "
+    print(f"{out / 'evidence.md'}: {measured} measured, {len(ev['findings']) - n_acc - measured} uncertain finding(s), "
+          + (f"{n_acc} accepted, " if n_acc else "")
+          + 
           f"{len(ev['questions'])} pattern question(s), {len(ev['captures'])} capture(s)"
           + (f", {off} direction aspect(s) off" if off is not None else "")
           + (f" at {ev['widths'][0]} and {narrower} more at narrower widths" if narrower else "") + ".")
     return 0
+
+
+# ---- accepted findings and the gate --------------------------------------------------------------------------------
+
+# Findings that can never be accepted: accessibility is never traded for decoration (SKILL.md step 5). By the finding's
+# check, so a state's contrast finding and a pseudo-locale overflow are covered too.
+ACCESSIBILITY = {"contrast": "WCAG 1.4.3", "placeholder-contrast": "WCAG 1.4.3", "target-size": "WCAG 2.5.8",
+                 "name": "WCAG 4.1.2", "focus": "WCAG 2.4.7", "headings": "WCAG 1.3.1", "lang": "WCAG 3.1.1",
+                 "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3"}
+
+
+def accessibility_basis(f: Dict) -> Optional[str]:
+    """The WCAG criterion a finding fails, or None for a design finding that a person may accept with a reason."""
+    check = f["check"][len("pseudo-locale "):] if f["check"].startswith("pseudo-locale ") else f["check"]
+    if check == "image":
+        return "WCAG 1.1.1" if f["key"].endswith("|missing") else None  # a missing alt; broken or upscaled are not
+    return ACCESSIBILITY.get(check)
+
+
+def validate_accepted(data) -> Tuple[List[Dict], List[str]]:
+    """accepted.json: [{"key": ..., "reason": ..., "until": "YYYY-MM-DD"}], and every problem with it."""
+    if not isinstance(data, list):
+        return [], ["accepted.json holds a list: [{\"key\": \"direction|radius|12\", \"reason\": \"...\"}]"]
+    out, errs, seen = [], [], set()
+    for i, a in enumerate(data, 1):
+        at = f"entry {i}"
+        if not isinstance(a, dict):
+            errs.append(f"{at} must be an object")
+            continue
+        if isinstance(a.get("key"), str):
+            at = f"entry {i} ({a['key']})"
+        for k in a:
+            if k not in ("key", "reason", "until", "by"):
+                errs.append(f"{at}: unknown field {k!r} (an entry has key, reason, and optional until and by)")
+        key, reason, until = a.get("key"), a.get("reason"), a.get("until")
+        if not isinstance(key, str) or not key.strip():
+            errs.append(f"{at}: key must be a finding's key, copied from evidence.json")
+        elif key in seen:
+            errs.append(f"{at}: the key is accepted twice")
+        else:
+            seen.add(key)
+        if not isinstance(reason, str) or len(reason.strip()) < 8:
+            errs.append(f"{at}: reason must say why it stays (a sentence, not a word)")
+        if until is not None:
+            try:
+                _dt.date.fromisoformat(until if isinstance(until, str) else "")
+            except ValueError:
+                errs.append(f"{at}: until must be a date, YYYY-MM-DD")
+        if "by" in a and not isinstance(a["by"], str):
+            errs.append(f"{at}: by must be a name or a role")
+        out.append(a)
+    return out, errs
+
+
+def read_accepted(path: str) -> Tuple[List[Dict], List[str]]:
+    p = Path(path)
+    if not p.is_file():
+        return [], [f"no such file: {path}"]
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        return [], [f"not valid JSON ({exc})"]
+    return validate_accepted(data)
+
+
+def load_accepted(path: Optional[str]) -> List[Dict]:
+    if not path:
+        return []
+    entries, errs = read_accepted(path)
+    if errs:
+        sys.exit(f"--accepted {path}:\n  " + "\n  ".join(errs))
+    return entries
+
+
+def apply_accepted(ev: Dict, entries: Sequence[Dict], today: _dt.date) -> Dict:
+    """What `entries` decide for this evidence. The findings are left as they are; the decision sits beside them.
+
+    accepted: findings that stay, with their reasons; refused: accessibility findings someone tried to accept;
+    expired: acceptances past their date (the finding is open again); stale: keys this evidence no longer has."""
+    by_key = {f["key"]: f for f in ev.get("findings", [])}
+    out: Dict[str, List[Dict]] = {"accepted": [], "refused": [], "expired": [], "stale": []}
+    for a in entries:
+        f = by_key.get(a["key"])
+        entry = {"key": a["key"], "reason": a["reason"].strip(), "until": a.get("until"), "by": a.get("by")}
+        if f is None:
+            out["stale"].append(entry)
+            continue
+        entry.update(check=f["check"], what=f["what"], confidence=f["confidence"])
+        basis = accessibility_basis(f)
+        if basis:
+            out["refused"].append(dict(entry, basis=basis))
+        elif a.get("until") and _dt.date.fromisoformat(a["until"]) < today:
+            out["expired"].append(entry)
+        else:
+            out["accepted"].append(entry)
+    return out
+
+
+def accepted_keys(ev: Dict) -> set:
+    return {a["key"] for a in (ev.get("accepted") or {}).get("accepted", [])}
+
+
+def open_findings(ev: Dict) -> List[Dict]:
+    """The findings no one has accepted."""
+    keys = accepted_keys(ev)
+    return [f for f in ev.get("findings", []) if f["key"] not in keys]
+
+
+def gh_data(text: str) -> str:
+    """A workflow command's message, escaped as the Actions toolkit does: % first, then CR and LF."""
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def gh_property(text: str) -> str:
+    """A workflow command's property value: the message escapes, and : and , which end a property."""
+    return gh_data(text).replace(":", "%3A").replace(",", "%2C")
+
+
+GH_ANNOTATIONS = 10  # GitHub shows at most 10 error annotations per step
+
+
+def gate(ev: Dict, baseline_keys: Optional[set] = None, runtime: bool = False) -> Tuple[List[Dict], List[str]]:
+    """The findings that fail the gate, and the baseline keys that are gone (resolved debt)."""
+    failing = [f for f in open_findings(ev) if f["confidence"] == "measured" and (runtime or f["check"] != "runtime")
+               and f["key"] not in (baseline_keys or set())]
+    present = {f["key"] for f in ev.get("findings", [])}
+    return failing, sorted(k for k in (baseline_keys or set()) if k not in present)
+
+
+def cmd_check(args) -> int:
+    """Exit 0 when nothing new fails, 1 when a measured finding does, 2 when the input is broken."""
+    def broken(msg: str) -> int:
+        print(f"atelier check: {msg}", file=sys.stderr)
+        return 2
+    p = Path(args.evidence)
+    try:
+        ev = json.loads(p.read_text(encoding="utf-8"))
+        ev["findings"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return broken(f"{args.evidence} is not an atelier evidence.json ({str(exc).splitlines()[0][:100]})")
+    today = _dt.date.fromisoformat(args.today) if args.today else _dt.date.today()
+    # The decisions the capture recorded, unless a file is given: then the file is the record (it may be newer).
+    entries: List[Dict] = [{k: a[k] for k in ("key", "reason", "until", "by") if a.get(k) is not None}
+                           for group in (ev.get("accepted") or {}).values() for a in group]
+    if args.accepted:
+        entries, errs = read_accepted(args.accepted)
+        if errs:
+            return broken(f"--accepted {args.accepted}:\n  " + "\n  ".join(errs))
+    ev["accepted"] = apply_accepted(ev, entries, today)
+    if ev["accepted"]["refused"]:
+        return broken("accessibility findings cannot be accepted; fix them, or baseline them if they are a measurement "
+                      "limit:\n  " + "\n  ".join(f"{a['key']} ({a['basis']})" for a in ev["accepted"]["refused"]))
+    if args.write_baseline:
+        keep = [{"key": f["key"], "check": f["check"], "what": f["what"]} for f in open_findings(ev) if f["confidence"] == "measured"]
+        Path(args.write_baseline).write_text(json.dumps({"atelier_baseline": 1, "target": ev.get("target"),
+                                                         "written": today.isoformat(), "findings": keep}, indent=1), encoding="utf-8")
+        print(f"{args.write_baseline}: {len(keep)} measured finding(s) recorded as the baseline.")
+        return 0
+    baseline_keys = None
+    if args.baseline:
+        try:
+            base = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+            if base.get("atelier_baseline") != 1:
+                raise KeyError("atelier_baseline")
+            baseline_keys = {x["key"] for x in base["findings"]}
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return broken(f"--baseline {args.baseline} is not an atelier baseline ({str(exc).splitlines()[0][:100]})")
+    failing, resolved = gate(ev, baseline_keys, runtime=args.runtime)
+    acc = ev["accepted"]
+    notes = []
+    if acc["accepted"]:
+        notes.append(f"{len(acc['accepted'])} accepted with a reason")
+    if acc["expired"]:
+        notes.append(f"{len(acc['expired'])} acceptance(s) expired, so open again: " + ", ".join(a["key"] for a in acc["expired"]))
+    if acc["stale"]:
+        notes.append(f"{len(acc['stale'])} stale acceptance(s) no finding matches; remove them: " + ", ".join(a["key"] for a in acc["stale"]))
+    if resolved:
+        notes.append(f"{len(resolved)} baseline finding(s) resolved; rewrite the baseline to ratchet")
+    if args.format == "github":
+        for f in failing[:GH_ANNOTATIONS]:
+            where = f"{f['where']}" + (f" at {', '.join(map(str, f['widths']))}" if f.get("widths") else "")
+            print(f"::error title={gh_property('atelier ' + f['check'])}::{gh_data(f['what'] + ' (' + where + ')')}")
+        if len(failing) > GH_ANNOTATIONS:
+            print(f"::notice::{gh_data(f'{len(failing) - GH_ANNOTATIONS} more failing finding(s) in the step summary')}")
+        for n in notes:
+            print(f"::notice::{gh_data(n)}")
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            rows = "".join(f"| {f['check']} | {_cell(f['what'])} | `{_cell(f['where'])}` |\n" for f in failing)
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write(f"## atelier check: {len(failing)} failing\n\n" + (f"| Check | What | Where |\n|---|---|---|\n{rows}\n" if failing else "")
+                         + "".join(f"- {_cell(n)}\n" for n in notes))
+    else:
+        for f in failing:
+            print(f"FAIL {f['check']}: {f['what']} ({f['where']})")
+        for n in notes:
+            print(f"note: {n}")
+        print(f"atelier check: {len(failing)} failing measured finding(s)" + (" (runtime included)" if args.runtime else "") + ".")
+    return 1 if failing else 0
 
 
 # ---- survey: many routes, one product -------------------------------------------------------------------------------
@@ -2447,6 +2683,16 @@ def discover_routes(start: str, hrefs: Iterable[str], limit: int) -> List[str]:
             continue
         found.append(url)
     return found
+
+
+def failed_address(address: str, target: str) -> str:
+    """A failed request as a runtime finding names it: a path on the target's own site (so the key is the same on any
+    port or host the site is served from), the address elsewhere. Never the query, which can carry a token."""
+    a, t = urllib.parse.urlsplit(address), urllib.parse.urlsplit(target)
+    bare = _bare(address).split("?")[0]
+    if (a.scheme, a.netloc) == (t.scheme, t.netloc) and a.scheme in ("http", "https", "file"):
+        return route_label(bare, target)
+    return bare
 
 
 def route_label(url: str, start: str) -> str:
@@ -2807,6 +3053,12 @@ def collect_run(review: Path) -> Dict:
             ev = _read_json(d / "evidence.json", problems)
             if ev is not None:
                 run["references"].append({"name": d.name, "dir": d, "ev": ev})
+    run["accepted"] = []
+    acc = review / "accepted.json"
+    if acc.is_file():
+        entries, errs = read_accepted(str(acc))
+        problems.extend(f"accepted.json: {x}" for x in errs)
+        run["accepted"] = [] if errs else entries
     run["sheets"] = sorted(review.glob("*.png"))
     run["board"] = review / "directions" / "board.html" if (review / "directions" / "board.html").is_file() else None
     return run
@@ -2994,8 +3246,10 @@ def render_dossier(run: Dict, out: Path) -> str:
             if df["resolved"]:
                 parts.append(f"<h3>Resolved since {e(passes[0]['name'])} ({len(df['resolved'])})</h3><ul>"
                              + "".join(f"<li>{e(f['check'])}: {e(f['what'])}</li>" for f in df["resolved"][:40]) + "</ul>")
-        open_m = [f for f in last["ev"].get("findings", []) if f["confidence"] == "measured"]
-        open_u = [f for f in last["ev"].get("findings", []) if f["confidence"] != "measured"]
+        decided = apply_accepted(last["ev"], run.get("accepted") or [], _dt.date.today())
+        keys = {a["key"] for a in decided["accepted"]}
+        open_m = [f for f in last["ev"].get("findings", []) if f["confidence"] == "measured" and f["key"] not in keys]
+        open_u = [f for f in last["ev"].get("findings", []) if f["confidence"] != "measured" and f["key"] not in keys]
         parts.append(f"<h2>Still open in {e(last['name'])}</h2>")
         if open_m:
             parts.append("<p class=\"note\">Measured findings are facts: each is fixed, or the report says why it stays.</p>"
@@ -3009,6 +3263,17 @@ def render_dossier(run: Dict, out: Path) -> str:
             parts.append(f"<h3>Also open in {e(v['name'])}</h3>" + ("<table><tr><th>Check</th><th>Finding</th><th>Where</th></tr>"
                          + "".join(f"<tr><td>{e(f['check'])}</td><td>{e(f['what'])}</td><td><code>{e(f.get('where', ''))}</code></td></tr>" for f in vm)
                          + "</table>" if vm else "<p class=\"ok\">No measured finding is open.</p>"))
+        if decided["accepted"]:
+            parts.append(f"<h2>Accepted in {e(last['name'])} ({len(decided['accepted'])})</h2>"
+                         "<p class=\"note\">Left on purpose; the reason is recorded in accepted.json.</p>"
+                         "<table><tr><th>Check</th><th>Finding</th><th>Reason</th><th>Until</th></tr>"
+                         + "".join(f"<tr><td>{e(a['check'])}</td><td>{e(a['what'])}</td><td>{e(a['reason'])}</td>"
+                                   f"<td>{e(a.get('until') or '')}</td></tr>" for a in decided["accepted"]) + "</table>")
+        for label, rows in (("Not accepted: accessibility findings", decided["refused"]),
+                            ("Acceptances past their date, open again", decided["expired"]),
+                            ("Acceptances no finding matches (remove them)", decided["stale"])):
+            if rows:
+                parts.append(f"<p class=\"note\">{e(label)}: " + e("; ".join(a["key"] for a in rows)) + "</p>")
         if open_u:
             parts.append(f"<p class=\"note\">{len(open_u)} uncertain finding(s), to confirm in the captures: "
                          + e("; ".join(f"{f['check']}: {f['what']}" for f in open_u[:12])) + ("…" if len(open_u) > 12 else "") + "</p>")
@@ -3094,6 +3359,7 @@ def cmd_dossier(args) -> int:
 
 def cmd_report(args) -> int:
     direction, references = _context_inputs(args)
+    accepted = load_accepted(args.accepted)
     viewports: Dict[int, Dict] = {}
     for f in args.measurements:
         data = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -3104,7 +3370,7 @@ def cmd_report(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     return _write_evidence(build_evidence(args.target or "page", viewports, direction=direction, references=references,
-                                          scheme=args.scheme), out, args.compare)
+                                          scheme=args.scheme), out, args.compare, accepted)
 
 
 def contrast_pairs(values: Sequence[str]) -> List[Dict]:
@@ -3353,6 +3619,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         p.add_argument("--direction", help="directions.json (the entry marked \"picked\": true) or one direction: check the page against it")
         p.add_argument("--references", nargs="+", metavar="EVIDENCE_JSON",
                        help="reference captures' evidence.json files: compare the build's anatomy with theirs")
+        p.add_argument("--accepted", metavar="FILE",
+                       help="accepted.json: measured findings left on purpose, each with its reason (never accessibility)")
+
+    ck = sub.add_parser("check", help="a gate for CI: exit 1 when a measured finding is open, not accepted and not in the "
+                                      "baseline; 2 when the input is broken")
+    ck.add_argument("evidence", help="an evidence.json written by capture or report")
+    ck.add_argument("--accepted", metavar="FILE", help="accepted.json: findings left on purpose, each with its reason")
+    ck.add_argument("--baseline", metavar="FILE", help="a baseline written by --write-baseline: known findings that do not fail")
+    ck.add_argument("--write-baseline", metavar="FILE", help="record today's open measured findings as the baseline, and pass")
+    ck.add_argument("--runtime", action="store_true", help="also fail on runtime findings (console errors, HTTP failures)")
+    ck.add_argument("--format", choices=["text", "github"], default="text",
+                    help="github: error annotations (at most 10) and a table in the step summary")
+    ck.add_argument("--today", help=argparse.SUPPRESS)  # tests: the date acceptances expire against
+    ck.set_defaults(func=cmd_check)
 
     lg = sub.add_parser("ledger", help="opt-in, local record of palettes and faces across projects")
     lg.add_argument("action", choices=["check", "add"])

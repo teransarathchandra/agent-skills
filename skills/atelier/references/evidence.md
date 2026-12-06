@@ -18,6 +18,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Cross-project ledger
 - Drift from DESIGN.md
 - States
+- Accepted findings and the CI gate
 - The run dossier
 - Resuming a run
 - Other browser tools
@@ -29,7 +30,7 @@ python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 
   --state "390:menu=click:button[aria-controls=nav]" --state "1440:cta=hover:a.primary" \
   [--states review/states.json] [--pseudo-locale] [--compare review/pass0/evidence.json] \
   [--direction review/directions.json] [--references review/references/*/evidence.json] [--vision] \
-  [--scheme dark [--dark-class dark]] [--storage-state auth.json]
+  [--scheme dark [--dark-class dark]] [--storage-state auth.json] [--accepted review/accepted.json]
 ```
 
 For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each state (`--state` clicks, hovers or focuses one selector at a width; `--states` runs several steps; each from a fresh load in its own browser context, so no earlier state's click, focus, cookie or stored setting leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
@@ -39,6 +40,7 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
 - `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
+- `--accepted` reads the measured findings left on purpose, each with its reason, and lists them under "Accepted" instead of in Findings ([ci.md](ci.md)).
 - `--vision` adds first-viewport captures under simulated deuteranopia, protanopia, tritanopia and achromatopsia (`1440-vision-deuteranopia.png`, …) for data products and anything with status or chart colours.
 - `--scheme light|dark` emulates `prefers-color-scheme`, and the direction's overrides for that scheme apply ([contract.md](contract.md#colour-schemes)). When the app switches theme with a class or a stored setting, add `--dark-class`, `--dark-storage` or `--dark-script` ([survey.md](survey.md#themes)).
 - `--storage-state` captures a page behind a sign-in ([survey.md](survey.md#signed-in-pages)). A capture that was redirected says where it landed (scheme, host and path; never the query, which can carry a token).
@@ -49,7 +51,7 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 
 Every finding has a confidence:
 
-- **measured**: computed from the rendered page against a fixed threshold. Treat it as fact. Fix it, or state in the report why it stays.
+- **measured**: computed from the rendered page against a fixed threshold. Treat it as fact. Fix it, or record why it stays in `review/accepted.json` ([ci.md](ci.md)); accessibility findings cannot be accepted.
 - **uncertain**: a heuristic that is usually right. Open the named capture and confirm before acting.
 - **unmeasurable** (the "Not measured" list): the tool could not compute it, for example text over a photograph or a gradient. Judge it from the capture and say so; never invent a ratio.
 
@@ -144,6 +146,10 @@ When refining a page whose direction is recorded, capture it before changing any
 
 Menus, dialogs, hover, focus, validation errors, and loading, empty and error states are measured as well as captured; what each reports and how to write the states file is in [states.md](states.md).
 
+## Accepted findings and the CI gate
+
+Recording a measured finding that stays, what cannot be accepted, and `atelier.py check`, which fails a build on a new measured finding: [ci.md](ci.md).
+
 ## The run dossier
 
 ```bash
@@ -154,12 +160,12 @@ One HTML page for whoever reads the run, especially after an unattended one. It 
 
 - the picked direction's stances and the brief;
 - every pass in numeric order, with resolved, new and persisting findings, and what was resolved since the first pass. A scheme capture such as `pass2-dark` is shown as a variant of `pass2`, never diffed as the next pass;
-- the measured findings still open in the last pass;
+- the measured findings still open in the last pass, and those accepted in `accepted.json` with their reasons;
 - direction conformance, first pass against last;
 - the last pass's states, each survey, the references, the captures and sheets, and the run state;
 - a "Not in this run" list naming what is missing (no brief, no contract, no references, fewer than two passes).
 
-It reads only known paths (`BRIEF.md`, `STATE.md`, `directions.json`, `pass*/evidence.json`, `survey*/survey.json`, `references/*/evidence.json`, `*.png` sheets), so a session file kept in `review/` by mistake never reaches it. All text is escaped. It has no scripts or remote resources and links captures by relative path, so it opens offline and still works when `review/` is zipped. Nothing in it is a score.
+It reads only known paths (`BRIEF.md`, `STATE.md`, `directions.json`, `accepted.json`, `pass*/evidence.json`, `survey*/survey.json`, `references/*/evidence.json`, `*.png` sheets), so a session file kept in `review/` by mistake never reaches it. All text is escaped. It has no scripts or remote resources and links captures by relative path, so it opens offline and still works when `review/` is zipped. Nothing in it is a score.
 
 ## Resuming a run
 
