@@ -239,12 +239,28 @@ class Check(unittest.TestCase):
         self.assertIn("3 more failing finding(s) in the step summary", out)
         self.assertEqual(summary.read_text(encoding="utf-8").count("| direction |"), 13)
 
+    def test_the_step_summary_is_escaped_and_capped(self):
+        ev = {"target": "x", "findings": [F(f"direction|radius|{i}", "direction", what=f"r{i}", where="a[href=\"x|y\"] `b`")
+                                          for i in range(205)]}
+        summary = self.root / "summary.md"
+        call(["check", str(self.write(ev)), "--format", "github"], env={"GITHUB_STEP_SUMMARY": str(summary)})
+        text = summary.read_text(encoding="utf-8")
+        rows = [x for x in text.splitlines() if x.startswith("| direction |")]
+        self.assertEqual(len(rows), at.SUMMARY_ROWS)
+        self.assertIn("5 more in evidence.json.", text)
+        self.assertEqual(rows[0], "| direction | r0 | `a[href=\"x\\|y\"] 'b'` |")
+
 
 class FailedAddress(unittest.TestCase):
     def test_a_same_site_failure_is_named_by_its_path(self):
         self.assertEqual(at.failed_address("http://127.0.0.1:8751/api/x.json?t=SECRET", "http://127.0.0.1:8751/data.html"), "/api/x.json")
         self.assertEqual(at.failed_address("https://cdn.example.com/a.js?v=1", "http://127.0.0.1:8751/"), "https://cdn.example.com/a.js")
         self.assertEqual(at.failed_address("http://127.0.0.1:9999/x", "http://127.0.0.1:8751/"), "http://127.0.0.1:9999/x")
+        site = "file:///Users/x/site/index.html"
+        self.assertEqual(at.failed_address("file:///Users/x/site/img/a.png", site), "/img/a.png")
+        # Outside the site's folder, two different files must not both become "/".
+        self.assertEqual(at.failed_address("file:///etc/a.png", site), "file:///etc/a.png")
+        self.assertNotEqual(at.failed_address("file:///etc/a.png", site), at.failed_address("file:///var/b.js", site))
 
 
 @unittest.skipUnless(browser_available(), "Playwright with Chromium is not installed")
@@ -277,6 +293,12 @@ class GateEndToEnd(unittest.TestCase):
             call(["capture", url, "--out", str(cls.root / "pass2"), *common, "--states", str(cls.root / "three.json"),
                   "--accepted", str(cls.acc), "--compare", str(cls.root / "pass1" / "evidence.json")])
             call(["capture", url + "?both", "--out", str(cls.root / "missing-b"), *common, "--states", str(cls.root / "missing.json")])
+            refused = cls.root / "refused.json"  # the direction check stands in for an accessibility one here
+            refused.write_text(json.dumps([{"key": "state|empty|direction|radius|16", "reason": "A stand-in for an accessibility finding."}]),
+                               encoding="utf-8")
+            with mock.patch.dict(at.ACCESSIBILITY, {"direction": "WCAG test"}):
+                cls.refused = call(["capture", url, "--out", str(cls.root / "refused"), *common, "--states", str(cls.root / "two.json"),
+                                    "--accepted", str(refused)])
         cls.ev = json.loads((cls.root / "pass1" / "evidence.json").read_text(encoding="utf-8"))
         cls.md = (cls.root / "pass1" / "evidence.md").read_text(encoding="utf-8")
 
@@ -309,6 +331,14 @@ class GateEndToEnd(unittest.TestCase):
         diff = (self.root / "pass2" / "evidence.md").read_text(encoding="utf-8").split("## Since", 1)[1].split("## Findings", 1)[0]
         self.assertIn("0 resolved, 2 new", diff)  # the shadow and the page error the 500 makes the app throw
         self.assertIn("new: runtime: page error: moorings answered 500", diff)
+        self.assertIn("2 persisting", diff)  # the accepted 6px radius is decided, so in none of the three
+        self.assertNotIn("[loading] corner radius 6px", diff)
+
+    def test_capture_exits_2_on_a_refused_acceptance_but_writes_its_evidence(self):
+        code, _, err = self.refused
+        self.assertEqual(code, 2)
+        self.assertIn("cannot be accepted", err)
+        self.assertTrue((self.root / "refused" / "evidence.md").is_file())
 
     def test_keys_hold_across_ports_failed_requests_included(self):
         a, b = (json.loads((self.root / d / "evidence.json").read_text(encoding="utf-8")) for d in ("missing-a", "missing-b"))
@@ -319,8 +349,15 @@ class GateEndToEnd(unittest.TestCase):
     def test_the_dossier_shows_the_decision(self):
         review = self.root / "review"
         shutil.copytree(self.root / "pass1", review / "pass1")
-        shutil.copytree(self.root / "pass1", review / "pass1-dark")  # a scheme variant of the same pass
-        shutil.copy(self.acc, review / "accepted.json")
+        shutil.copytree(self.root / "pass2", review / "pass1-dark")  # a scheme variant; only it has the error state
+        # Without review/accepted.json, each capture's own recorded decisions stand.
+        self.assertEqual(call(["dossier", str(review)])[0], 0)
+        html = (review / "dossier.html").read_text(encoding="utf-8")
+        self.assertIn("The skeleton keeps the 6px of the cards it stands in for.", html.split("Accepted in pass1", 1)[1])
+        self.assertIn('<div class="card"><b>2</b>measured open in pass1</div>', html)  # the 6px radius is accepted
+        acc = json.loads(self.acc.read_text(encoding="utf-8")) + [
+            {"key": "state|error|direction|shadow|box-shadow", "reason": "The banner's shadow is the one shadow the product allows."}]
+        (review / "accepted.json").write_text(json.dumps(acc), encoding="utf-8")
         self.assertEqual(call(["dossier", str(review)])[0], 0)
         html = (review / "dossier.html").read_text(encoding="utf-8")
         accepted = html.split("Accepted in pass1", 1)[1]
@@ -331,6 +368,9 @@ class GateEndToEnd(unittest.TestCase):
         variant = html.split("Also open in pass1-dark", 1)[1].split("</table>", 1)[0]
         self.assertNotIn("[loading] corner radius 6px", variant)
         self.assertIn("[empty] corner radius 16px", variant)
+        self.assertNotIn("[error] 1 element(s) have shadows", variant)
+        stale = html.split("Acceptances no finding matches (remove them): ", 1)[1].split("</p>", 1)[0]
+        self.assertEqual(stale, "direction|radius|99")  # not the shadow, which only the variant has
         (review / "accepted.json").write_text("[{\"key\": \"x\"}]", encoding="utf-8")
         code, out, _ = call(["dossier", str(review)])
         self.assertIn("1 file(s) unreadable", out)

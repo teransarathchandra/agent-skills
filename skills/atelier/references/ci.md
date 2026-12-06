@@ -27,13 +27,15 @@ A measured finding is a fact: fix it, or record why it stays. The record is `rev
 - `until` (optional, YYYY-MM-DD) ends the decision. After that date the finding is open again. Use it for anything temporary.
 - `by` (optional) names who decided, by role or name.
 
-Pass it to `capture` or `report` with `--accepted review/accepted.json`. A broken file (an unknown field, a duplicate key, a missing reason, a bad date) stops the capture before the browser starts, listing every problem. evidence.json keeps every finding, so keys and `--compare` work as before. evidence.md lists accepted findings under "Accepted" with their reasons, not in Findings, and names:
+An uncertain finding can be accepted too, once a person has checked it in the capture and judged it fine (an ellipsis that is meant to be there); the reason says so.
+
+Pass it to `capture` or `report` with `--accepted review/accepted.json`. A broken file (an unknown field, a duplicate key, a missing reason, a bad date) stops the capture before the browser starts, listing every problem. evidence.json keeps every finding, so keys work as before; `--compare` leaves accepted findings out of resolved, new and persisting, because they are decided. evidence.md lists accepted findings under "Accepted" with their reasons, not in Findings, and names:
 
 - acceptances past their date (the finding is open again);
 - stale acceptances, whose finding is gone (remove them);
 - refused acceptances (below).
 
-The dossier reads `review/accepted.json` and shows the same.
+The dossier reads `review/accepted.json` and shows the same; without that file, it shows the decisions each capture recorded. An acceptance is called stale only when no capture of the last pass, scheme variants included, has its finding.
 
 An accepted `direction` finding usually means the contract is wrong: the 12px radius is the new radius. Amend the contract (add it to `radii`) and log why, rather than accepting the same finding on every page.
 
@@ -53,7 +55,7 @@ Accessibility is never traded for decoration, so an acceptance of an accessibili
 | reduced-motion | WCAG 2.3.3 (AAA) |
 | image: missing alt | WCAG 1.1.1 |
 
-`capture` warns about a refused acceptance; `check` stops with exit 2. When an accessibility finding is a measurement limit rather than a failure (for example, text the tool measured against the wrong background), say so in the report, and put it in the baseline (below), where it stays visible as known, not decided.
+`capture` and `report` still write their evidence, then exit 2, as `check` does: the decisions file is wrong, so fix it before reading the gate. When an accessibility finding is a measurement limit rather than a failure (for example, text the tool measured against the wrong background), say so in the report, and put it in the baseline (below), where it stays visible as known, not decided.
 
 ## The gate
 
@@ -112,7 +114,7 @@ jobs:
           path: atelier
 ```
 
-`--format github` prints each failing finding as an error annotation on the run. GitHub shows at most 10 error annotations per step, so it prints the first 10 and writes every failing finding to the step summary. Finding text quotes the page, and a runner reads workflow commands from any line a step prints, so page text never starts a line: `--format github` escapes it as the Actions toolkit does (`%`, carriage returns and newlines; also `:` and `,` in properties), and the plain format prints each finding on one line. Serve the app with seeded data, so the page captured is the same on every run. For several routes, run one capture and one check per route.
+`--format github` prints each failing finding as an error annotation on the run. GitHub shows at most 10 error annotations per step, so it prints the first 10 and writes the failing findings to the step summary (the first 200; the summary has a size limit). Finding text quotes the page, and a runner reads workflow commands from any line a step prints, so page text never starts a line: `--format github` escapes it as the Actions toolkit does (`%`, carriage returns and newlines; also `:` and `,` in properties), and the plain format prints each finding on one line. Serve the app with seeded data, so the page captured is the same on every run. For several routes, run one capture and one check per route.
 
 ## Limits
 
