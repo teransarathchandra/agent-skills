@@ -1202,6 +1202,28 @@ STATE_DROP_CHECKS = {"overlay"}
 STATE_DROP_RULES = {"accent", "scheme", "avoid", "motion", "spacing", "type-scale", "controls"}
 
 
+# The contract at narrower widths: what the narrow layout renders (a radius or shadow inside a media query, a fallback
+# face) is checked there too. The accent budget is a share of the widest first viewport; spacing rhythm and patterns
+# describe the page at rest; a face a narrow layout hides is not missing; the theme is the same at every width.
+NARROW_DROP_RULES = {"accent", "spacing", "avoid", "scheme"}
+# Budgets are counted at each width on its own, never across widths: fluid type renders other sizes at each width.
+PER_WIDTH_RULES = {"type-scale", "controls"}
+RULE_ASPECTS = {"face": "faces", "colour": "palette", "ground": "ground", "type-scale": "type sizes", "controls": "button styles",
+                "radius": "corner radii", "shadow": "shadows", "motion": "motion"}
+
+
+def narrow_conformance(viewports: Dict[int, Dict], direction: Dict, scheme: Optional[str]) -> List[Dict]:
+    """Direction findings at every width but the widest. A finding also seen at the widest merges with it by key."""
+    out: List[Dict] = []
+    for w in sorted(viewports, reverse=True)[1:]:
+        for f in direction_conformance(viewports[w], direction, w, [], scheme=scheme)["findings"]:
+            rule = f["key"].split("|")[1]
+            if rule in NARROW_DROP_RULES or f["key"].startswith("direction|face|unused|"):
+                continue
+            out.append(dict(f, key=f"{f['key']}|{w}") if rule in PER_WIDTH_RULES else f)
+    return out
+
+
 def _state_checks(m: Dict, width: int, direction: Optional[Dict], scheme: Optional[str]) -> List[Dict]:
     found = analyse_viewport(m, width) + vision_findings(m, width) + token_findings(m, width)[0]
     if direction:
@@ -1275,8 +1297,19 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     conformance = None
     if direction is not None:
         conformance = direction_conformance(widest, direction, widths[0], questions, scheme=scheme)
-        findings += conformance.pop("findings")
+        wide = conformance.pop("findings")
         questions = conformance.pop("questions")
+        narrow = narrow_conformance(viewports, direction, scheme)
+        # The table describes the widest width; this names what is off only at narrower ones, so each "off" has a finding.
+        wide_keys = {f["key"] for f in wide}
+        only: Dict[int, List[str]] = {}
+        for f in narrow:
+            if f["key"] not in wide_keys:
+                aspect = RULE_ASPECTS.get(f["key"].split("|")[1], f["key"].split("|")[1])
+                if aspect not in only.setdefault(f["width"], []):
+                    only[f["width"]].append(aspect)
+        conformance["narrower"] = [{"width": w, "aspects": a} for w, a in sorted(only.items(), reverse=True)]
+        findings += wide + narrow
     findings += vision_findings(widest, widths[0])
     for w in widths:
         findings += analyse_viewport(viewports[w], w)
@@ -1290,7 +1323,8 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     state_rows = []
     for name, st in (states or {}).items():
         row = {"name": name, "width": st["width"], "action": st["action"], "selector": st["selector"],
-               "navigated": st.get("navigated"), "measured": "m" in st and st["width"] in viewports, "new": []}
+               "steps": st.get("steps") or [], "navigated": st.get("navigated"), "client_route": st.get("client_route"),
+               "measured": "m" in st and st["width"] in viewports, "new": []}
         if row["measured"]:
             new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
             findings += new
@@ -1382,10 +1416,13 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
     if dc:
         off = sum(r["result"] == "off" for r in dc["rows"])
         lines += ["", f"## Direction conformance: {_cell(dc['name'])}", "",
-                  f"The rendered page at {ev['widths'][0]} against the picked direction: {off} aspect(s) off. "
+                  f"The rendered page at {ev['widths'][0]} (the widest width) against the picked direction: {off} aspect(s) off. "
                   "Each \"off\" row has a `direction` finding above.", "",
                   "| Aspect | Declared | Rendered | Result |", "|---|---|---|---|"]
         lines += [f"| {_cell(r['aspect'])} | {_cell(r['declared'])} | {_cell(r['rendered'])} | {r['result']} |" for r in dc["rows"]]
+        if dc.get("narrower"):
+            lines += ["", "Off only at narrower widths, each with a `direction` finding above: "
+                      + "; ".join(f"{', '.join(n['aspects'])} at {n['width']}" for n in dc["narrower"]) + "."]
     lines += ["", "## Not measured", ""]
     unmeas = widest.get("unmeasurable", [])
     if unmeas:
@@ -1455,7 +1492,10 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         lines += ["", "## States", "", "Each state is measured with the page's checks; only what it adds to the page at that width is listed "
                   "(and appears in Findings under `state|<name>|…`). Overlays and first-viewport shares are not checked in a state.", ""]
         for st in ev["states"]:
-            head = f"- **{_cell(st['name'])}** at {st['width']} ({st['action']} `{_cell(st['selector'])}`)"
+            how = (" → ".join(_cell(x) for x in st["steps"]) if len(st.get("steps") or []) > 1
+                   else f"{st['action']} `{_cell(st['selector'])}`")
+            head = f"- **{_cell(st['name'])}** at {st['width']} ({how})" + (
+                f", client route {_cell(st['client_route'])}" if st.get("client_route") else "")
             if st.get("navigated"):
                 lines.append(f"{head}: the {st['action']} navigated to {_cell(st['navigated'])}, so it was not measured. "
                              "Target a control that opens something in place, or capture that page on its own.")
@@ -1674,6 +1714,165 @@ def parse_state(spec: str) -> Tuple[int, str, str, str]:
     return int(m.group(1)), m.group(2), m.group(3) or "click", m.group(4)
 
 
+# ---- states as steps ------------------------------------------------------------------------------------------------
+
+# Each step is one object with exactly one verb key. Its value is the selector the step acts on (for press, the key).
+STEP_VERBS = ("click", "hover", "focus", "fill", "select", "check", "press", "wait")
+STEP_EXTRA = {"fill": {"text"}, "select": {"value"}, "press": {"on"}, "wait": {"timeout"}}
+STEP_NEEDS = {"fill": "text", "select": "value"}
+
+
+def validate_states(data, widths: Sequence[int], taken: Sequence[Tuple[str, int]] = ()) -> Tuple[List[Dict], List[str]]:
+    """A states file ([{name, width, steps: [...]}, ...]) as state specs, and every problem with it."""
+    errs: List[str] = []
+    specs: List[Dict] = []
+    if not isinstance(data, list) or not data:
+        return [], ["a states file holds a non-empty list of states: [{\"name\": ..., \"width\": ..., \"steps\": [...]}]"]
+    seen = set(taken)
+    for i, st in enumerate(data, 1):
+        where = f"state {i}"
+        if not isinstance(st, dict):
+            errs.append(f"{where} must be an object")
+            continue
+        name, width, steps = st.get("name"), st.get("width"), st.get("steps")
+        if isinstance(name, str) and name:
+            where = f"state {name!r}"
+        for k in st:
+            if k not in ("name", "width", "steps", "notes"):
+                errs.append(f"{where}: unknown key {k!r} (a state has name, width, steps and optional notes)")
+        if not isinstance(name, str) or not re.fullmatch(r"[\w-]+", name):
+            errs.append(f"{where}: name must be letters, digits, - and _, such as signup-error")
+        elif name in RESERVED_STATES or name.startswith("vision-"):
+            errs.append(f"{where}: the name is reserved; choose another")
+        if isinstance(width, bool) or not isinstance(width, int):
+            errs.append(f"{where}: width must be one of the captured widths, such as {widths[0]}")
+        elif width not in widths:
+            errs.append(f"{where}: width {width} is not in --widths {','.join(map(str, widths))}")
+        if isinstance(name, str) and isinstance(width, int):
+            if (name, width) in seen:
+                errs.append(f"{where}: two states are named {name!r} at {width}")
+            seen.add((name, width))
+        if not isinstance(steps, list) or not steps:
+            errs.append(f"{where}: steps must be a non-empty list, such as [{{\"click\": \"button.menu\"}}]")
+            continue
+        clean = []
+        for j, step in enumerate(steps, 1):
+            at = f"{where}, step {j}"
+            verbs = [k for k in (step if isinstance(step, dict) else {}) if k in STEP_VERBS]
+            if not isinstance(step, dict) or len(verbs) != 1:
+                errs.append(f"{at}: give exactly one of {', '.join(STEP_VERBS)}, such as {{\"click\": \"#menu\"}}")
+                continue
+            verb = verbs[0]
+            target = step[verb]
+            for k in step:
+                if k != verb and k not in STEP_EXTRA.get(verb, ()):
+                    allowed = sorted(STEP_EXTRA.get(verb, ()))
+                    errs.append(f"{at}: {k!r} does not go with {verb}" + (f" (it takes {', '.join(allowed)})" if allowed else ""))
+            if not isinstance(target, str) or not target.strip():
+                errs.append(f"{at}: {verb} needs " + ("a key such as Escape or Meta+K" if verb == "press" else "a selector"))
+            need = STEP_NEEDS.get(verb)
+            if need and not isinstance(step.get(need), str):
+                errs.append(f"{at}: {verb} needs {need!r} (a string)")
+            if verb == "press" and "on" in step and not (isinstance(step["on"], str) and step["on"].strip()):
+                errs.append(f"{at}: 'on' must be a selector")
+            if verb == "wait" and "timeout" in step and (isinstance(step["timeout"], bool) or not isinstance(step["timeout"], int)
+                                                         or not 100 <= step["timeout"] <= 30000):
+                errs.append(f"{at}: timeout is in milliseconds, from 100 to 30000")
+            clean.append(dict(step, verb=verb))
+        if isinstance(name, str) and isinstance(width, int):
+            specs.append({"name": name, "width": width, "steps": clean})
+    return specs, errs
+
+
+def load_states(path: str, widths: Sequence[int], taken: Sequence[Tuple[str, int]] = ()) -> List[Dict]:
+    p = Path(path)
+    if not p.is_file():
+        sys.exit(f"--states: no such file: {path}")
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        sys.exit(f"--states {path}: not valid JSON ({exc})")
+    specs, errs = validate_states(data, widths, taken)
+    if errs:
+        sys.exit(f"--states {path}:\n  " + "\n  ".join(errs))
+    return specs
+
+
+def state_spec(flag: Tuple[int, str, str, str]) -> Dict:
+    """A --state WIDTH:NAME=ACTION:SELECTOR as a one-step state."""
+    w, name, action, selector = flag
+    return {"name": name, "width": w, "steps": [{"verb": action, action: selector}]}
+
+
+def describe_step(step: Dict) -> str:
+    """A step as evidence shows it. What is typed or chosen is never written down, only its length."""
+    verb = step["verb"]
+    if verb == "fill":
+        return f"fill {step['fill']} ({len(step.get('text', ''))} characters)"
+    if verb == "select":
+        return f"select an option in {step['select']}"
+    if verb == "press":
+        return f"press {step['press']}" + (f" on {step['on']}" if step.get("on") else "")
+    if verb == "wait":
+        return f"wait for {step['wait']}"
+    return f"{verb} {step[verb]}"
+
+
+def typed_values(specs: Sequence[Dict]) -> List[str]:
+    """What the steps type or choose, longest first. Four characters or more: shorter strings match too much page text."""
+    vals = {x.get(k) for spec in specs for x in spec["steps"] for k in ("text", "value")}
+    return sorted((v for v in vals if isinstance(v, str) and len(v.strip()) >= 4), key=len, reverse=True)
+
+
+def scrub(obj, secrets: Sequence[str]):
+    """`obj` with every typed value removed, wherever the page echoed it back ("No account for name@example.com")."""
+    if not secrets:
+        return obj
+    if isinstance(obj, str):
+        for v in secrets:
+            obj = obj.replace(v, "…")
+        return obj
+    if isinstance(obj, list):
+        return [scrub(x, secrets) for x in obj]
+    if isinstance(obj, dict):
+        return {scrub(k, secrets): scrub(v, secrets) for k, v in obj.items()}
+    return obj
+
+
+class StepFailed(Exception):
+    def __init__(self, index: int, step: Dict, reason: str):
+        super().__init__(f"step {index} ({describe_step(step)}) failed: {reason}")
+
+
+def run_steps(page, steps: Sequence[Dict]) -> None:
+    """Perform a state's steps in order. A failure names the step; a typed value never appears in the message."""
+    for i, step in enumerate(steps, 1):
+        verb = step["verb"]
+        try:
+            if verb == "press":
+                if step.get("on"):
+                    page.locator(step["on"]).first.press(step["press"], timeout=5000)
+                else:
+                    page.keyboard.press(step["press"])
+            elif verb == "wait":
+                page.locator(step["wait"]).first.wait_for(state="visible", timeout=step.get("timeout", 5000))
+            else:
+                loc = page.locator(step[verb]).first
+                if verb == "fill":
+                    loc.fill(step["text"], timeout=5000)
+                elif verb == "select":
+                    loc.select_option(step["value"], timeout=5000)
+                else:
+                    getattr(loc, verb)(timeout=5000)
+        except Exception as exc:  # noqa: BLE001
+            reason = str(exc).splitlines()[0][:120]
+            for secret in (step.get("text"), step.get("value")):
+                if secret:
+                    reason = reason.replace(secret, "…")
+            raise StepFailed(i, step, reason) from None
+
+
+
 def _measure(page, script: str, call: str = "atelierMeasure()"):
     """Inject measure.js and run it; works on SVG documents and survives one late navigation."""
     for attempt in (1, 2):
@@ -1772,31 +1971,50 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
                         cdp.detach()
                     except Exception:  # noqa: BLE001
                         pass
-        for sw, name, action, selector in args.state:
-            if sw != w:
+        specs = getattr(args, "state_specs", None)
+        if specs is None:
+            specs = [state_spec(f) for f in args.state]
+        for spec in specs:
+            if spec["width"] != w:
                 continue
+            name, steps = spec["name"], spec["steps"]
             # Each state starts from a fresh load, so no earlier click, hover or focus leaks into it.
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)
             _settle(page, min(args.settle, 600))
             page.mouse.move(0, 0)
             here = page.url  # where the load landed (after any redirect): the state is of this page
-            loc = page.locator(selector).first
-            st: Dict = {"width": w, "action": action, "selector": selector}
+            # A marker on this document: gone after the steps means a new page loaded; still there with a new URL means
+            # the app changed route in place (pushState, a hash route), which is a state of this page and is measured.
+            marker = f"atelier-{w}-{name}"
+            page.evaluate("m => { window.__atelierDocument = m; }", marker)
+            last = steps[-1]
+            st: Dict = {"width": w, "action": last["verb"] if len(steps) == 1 else "steps",
+                        "selector": last.get("on") or last[last["verb"]], "steps": [describe_step(x) for x in steps]}
             # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
-            states[name if sum(n == name for _w, n, _a, _s in args.state) == 1 else f"{name}-{w}"] = st
+            states[name if sum(x["name"] == name for x in specs) == 1 else f"{name}-{w}"] = st
             try:
-                getattr(loc, action)(timeout=5000)
-                page.wait_for_timeout(450)
+                run_steps(page, steps)
+                if steps[-1]["verb"] != "wait":
+                    page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
                 sshot = out / f"{w}-{name}.png"
                 page.screenshot(path=str(sshot))
                 captures[f"{w} {name}"] = str(sshot)
-                if not _same_url(page.url, here):
+                try:
+                    same_document = page.evaluate("() => window.__atelierDocument") == marker
+                except Exception:  # noqa: BLE001 - the context was destroyed by a navigation still under way
+                    page.wait_for_load_state("load", timeout=args.timeout * 1000)
+                    same_document = False
+                if not same_document:
                     # Another page is not a state of this one. Path only: a query can carry a token.
                     st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
                 else:
+                    if not _same_url(page.url, here):
+                        st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
                     st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
+            except StepFailed as exc:
+                console.append(f"state {name} at {w}: {exc}")
             except Exception as exc:  # noqa: BLE001
-                console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
+                console.append(f"state {name} at {w}: {str(exc).splitlines()[0][:120]}")
         if args.pseudo_locale and w in (max(widths), min(widths)):
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)  # a --state click may have navigated
             _settle(page, args.settle)
@@ -1873,11 +2091,20 @@ def _check_setup(args, schemes: Sequence[Optional[str]]) -> None:
 def cmd_capture(args) -> int:
     direction, references = _context_inputs(args)
     widths = [int(w) for w in args.widths.split(",")]
+    seen: List[Tuple[str, int]] = []
     for sw, name, _action, _sel in args.state:
         if sw not in widths:
             sys.exit(f"--state {name}: width {sw} is not in --widths {args.widths}")
         if name in RESERVED_STATES or name.startswith("vision-"):
             sys.exit(f"--state name {name!r} is reserved; choose another")
+        if (name, sw) in seen:
+            sys.exit(f"--state: two states are named {name!r} at {sw}")
+        seen.append((name, sw))
+    args.state_specs = [state_spec(f) for f in args.state] + (load_states(args.states, widths, seen) if args.states else [])
+    if getattr(args, "storage_state", None) and any(x["verb"] in ("fill", "select", "check", "press")
+                                                    for spec in args.state_specs for x in spec["steps"]):
+        print("note: states fill, choose or press keys while signed in; use a test account on a local or staging server, "
+              "since a submit can change data", file=sys.stderr)
     _check_setup(args, [args.scheme])
     opts, setup = theme_setup(args, args.scheme)
     out = Path(args.out)
@@ -1893,7 +2120,8 @@ def cmd_capture(args) -> int:
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
                         captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup,
                         states=raw["states"])
-    return _write_evidence(ev, out, args.compare)
+    # The steps' own descriptions never hold a typed value; this removes it where the page showed it back.
+    return _write_evidence(scrub(ev, typed_values(args.state_specs)), out, args.compare)
 
 
 def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
@@ -1905,9 +2133,11 @@ def _write_evidence(ev: Dict, out: Path, compare: Optional[str]) -> int:
     update_state(out, out / "evidence.md")
     measured = sum(f["confidence"] == "measured" for f in ev["findings"])
     off = sum(r["result"] == "off" for r in ev["direction"]["rows"]) if ev.get("direction") else None
+    narrower = sum(len(n["aspects"]) for n in (ev.get("direction") or {}).get("narrower") or [])
     print(f"{out / 'evidence.md'}: {measured} measured, {len(ev['findings']) - measured} uncertain finding(s), "
           f"{len(ev['questions'])} pattern question(s), {len(ev['captures'])} capture(s)"
-          + (f", {off} direction aspect(s) off" if off is not None else "") + ".")
+          + (f", {off} direction aspect(s) off" if off is not None else "")
+          + (f" at {ev['widths'][0]} and {narrower} more at narrower widths" if narrower else "") + ".")
     return 0
 
 
@@ -2576,12 +2806,17 @@ def render_dossier(run: Dict, out: Path) -> str:
                 cell = lambda row: f"<td class=\"{'off' if row['result'] == 'off' else 'ok' if row['result'] == 'ok' else ''}\">{e(row['rendered'])} ({e(row['result'])})</td>"
                 parts.append(f"<tr><td>{e(r['aspect'])}</td><td>{e(r['declared'])}</td>" + ((cell(b) if b else "<td>-</td>") if before else "") + cell(r) + "</tr>")
             parts.append("</table>")
+            narrower = last["ev"]["direction"].get("narrower") or []
+            if narrower:
+                parts.append("<p class=\"note\">Off only at narrower widths in " + e(last["name"]) + ": "
+                             + e("; ".join(f"{', '.join(n['aspects'])} at {n['width']}" for n in narrower)) + ".</p>")
         if last["ev"].get("states"):
             parts.append(f"<h2>States in {e(last['name'])}</h2><ul>")
             for st in last["ev"]["states"]:
                 what = (f"navigated to {st['navigated']}; not measured" if st.get("navigated") else
                         "not measured" if not st.get("measured") else f"{len(st['new'])} new finding(s)" if st["new"] else "nothing new measured")
-                parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({e(st['action'])} <code>{e(st['selector'])}</code>): {e(what)}</li>")
+                how = (e(" → ".join(st["steps"])) if len(st.get("steps") or []) > 1 else f"{e(st['action'])} <code>{e(st['selector'])}</code>")
+                parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({how}): {e(what)}</li>")
             parts.append("</ul>")
 
     for s in run["surveys"]:
@@ -2851,6 +3086,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--timeout", type=int, default=45, help="page load timeout, seconds")
     c.add_argument("--tabs", type=int, default=20, help="Tab presses for the keyboard probe")
     c.add_argument("--state", type=parse_state, action="append", default=[], help="WIDTH:NAME=[click|hover|focus:]SELECTOR")
+    c.add_argument("--states", metavar="FILE", help="a JSON list of states with several steps each (fill, select, press, wait, ...)")
     c.add_argument("--pseudo-locale", action="store_true", help="also capture with text lengthened and accented")
     c.add_argument("--no-reduced-motion", action="store_true")
     c.add_argument("--compare", help="a previous evidence.json: report resolved, new and persisting findings")

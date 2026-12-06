@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Harbour: flows</title>
+<style>
+  :root { --ground: #f4f1ea; --ink: #1d1f1c; --accent: #b4441c; --on-accent: #ffffff; }
+  html, body { margin: 0; background: var(--ground); color: var(--ink); font: 16px Verdana, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 48px 24px; position: relative; }
+  /* Fluid: 44px wide, 24px narrow. Two sizes at each width, three across them. */
+  h1 { font: 400 clamp(24px, calc(2vw + 16px), 44px) Georgia, serif; margin: 0 0 24px; }
+  p { margin: 0 0 16px; line-height: 1.5; }
+  a { color: var(--ink); display: inline-block; line-height: 24px; }
+  label { display: block; margin: 0 0 8px; }
+  .btn { display: inline-block; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 4px;
+    font: 700 16px Verdana, sans-serif; height: 40px; padding: 0 16px; }
+  input, select { font: 16px Verdana, sans-serif; color: var(--ink); background: var(--ground); border: 1px solid var(--ink);
+    border-radius: 0; height: 40px; padding: 0 8px; }
+  input[type=checkbox] { height: 24px; width: 24px; }
+  .card { border: 1px solid var(--ink); padding: 16px; margin: 0 0 24px; }
+  /* Only the narrow layout rounds and lifts the card. */
+  @media (max-width: 600px) { .card { border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); } }
+  /* What each state brings that the page does not have. */
+  #error { color: #9a9a9a; border: 1px solid var(--ink); border-radius: 12px; padding: 8px 12px; margin: 16px 0 0; }
+  #panel, #sub, #search { position: absolute; background: var(--ground); border: 1px solid var(--ink); border-radius: 4px; padding: 16px; }
+  #panel { top: 120px; left: 24px; width: 280px; }
+  #sub { top: 0; left: 300px; width: 220px; border-radius: 20px; }
+  #search { top: 48px; left: 24px; right: 24px; }
+  #settings { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); padding: 16px; }
+  [hidden] { display: none !important; }
+</style></head>
+<body>
+<main>
+  <h1>Harbour moorings</h1>
+  <div class="card"><p>Book a mooring by the night or the season.</p></div>
+  <button class="btn" id="more" type="button" aria-expanded="false" aria-controls="panel">More</button>
+  <p><a id="to-settings" href="/settings">Your settings</a></p>
+  <p><a id="away" href="theme-media.html">Tide times</a></p>
+  <form id="signup" novalidate>
+    <label for="email">Email</label>
+    <input id="email" type="text" autocomplete="off">
+    <label for="size">Boat</label>
+    <select id="size"><option value="small">Small</option><option value="large">Large</option></select>
+    <label><input id="terms" type="checkbox"> I accept the harbour rules</label>
+    <button class="btn" id="send" type="submit">Book</button>
+    <div id="error" role="alert" hidden></div>
+  </form>
+  <div id="panel" hidden>
+    <p>Moorings</p>
+    <button class="btn" id="sub-toggle" type="button" aria-expanded="false" aria-controls="sub">Rates</button>
+    <div id="sub" hidden><p>Night and season rates.</p></div>
+  </div>
+  <div id="search" role="dialog" aria-label="Search" hidden>
+    <label for="query">Search moorings</label>
+    <input id="query" type="search">
+  </div>
+  <section id="settings" hidden><p>Notifications by email.</p></section>
+</main>
+<script>
+  function toggle(button, el) {
+    button.addEventListener("click", function () { el.hidden = !el.hidden; button.setAttribute("aria-expanded", String(!el.hidden)); });
+  }
+  toggle(document.getElementById("more"), document.getElementById("panel"));
+  toggle(document.getElementById("sub-toggle"), document.getElementById("sub"));
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "k" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); document.getElementById("search").hidden = false; }
+  });
+  // A client-side route: the URL changes, the document stays.
+  document.getElementById("to-settings").addEventListener("click", function (e) {
+    e.preventDefault();
+    history.pushState({}, "", "/settings");
+    document.getElementById("settings").hidden = false;
+  });
+  // The error arrives late, the way a server check does, and echoes what was typed.
+  document.getElementById("signup").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var v = document.getElementById("email").value;
+    setTimeout(function () {
+      var err = document.getElementById("error");
+      err.textContent = v.indexOf("@") < 0 ? v + " is not an email address" : "";
+      err.hidden = v.indexOf("@") >= 0;
+    }, 300);
+  });
+</script>
+</body>
+</html>
