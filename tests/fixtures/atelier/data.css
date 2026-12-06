@@ -1,0 +1,13 @@
+:root { --ground: #f4f1ea; --ink: #1d1f1c; --accent: #b4441c; --on-accent: #ffffff; }
+html, body { margin: 0; background: var(--ground); color: var(--ink); font: 16px Verdana, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 48px 24px; }
+h1 { font: 400 32px Georgia, serif; margin: 0 0 24px; }
+p, li { margin: 0 0 16px; line-height: 1.5; }
+ul { padding: 0; list-style: none; }
+.btn { display: inline-block; background: var(--accent); color: var(--on-accent); border: 0; border-radius: 4px;
+  font: 700 16px Verdana, sans-serif; height: 40px; padding: 0 16px; }
+/* What each condition brings that the loaded page does not have. */
+.skeleton { height: 24px; margin: 0 0 16px; background: #e4ded2; border-radius: 6px; }
+.empty { border: 1px solid var(--ink); border-radius: 16px; padding: 16px; }
+.banner { border: 1px solid var(--ink); padding: 16px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
+.offline-note { border: 1px solid var(--ink); border-radius: 10px; padding: 8px 16px; }

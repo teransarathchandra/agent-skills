@@ -34,7 +34,7 @@ python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 
 
 For each width (default 1440, 1024, 390) it loads the page, waits for fonts and network, scrolls through to trigger reveals, waits for motion to settle, and captures the full page; at 480 and below also the viewport alone (for sticky bars). Then it measures, tabs through the page at the widest width, runs each state (`--state` clicks, hovers or focuses one selector at a width; `--states` runs several steps; each from a fresh load in its own browser context, so no earlier state's click, focus, cookie or stored setting leaks into it), and captures a reduced-motion pass. Output in the `--out` folder: `1440.png`, `1024.png`, `390.png`, `390-viewport.png`, `390-menu.png`, `1440-reduced-motion.png`, `evidence.json`, `evidence.md`.
 
-- Each state is measured as well as captured ([States](#states)). States that need more than one action (fill and submit a form, open a submenu, press a shortcut) go in a `--states` file ([States with steps](#states-with-steps)).
+- Each state is measured as well as captured ([states.md](states.md)). States that need more than one action (fill and submit a form, open a submenu, press a shortcut), and loading, empty and error states, go in a `--states` file ([states.md](states.md#states-with-steps)).
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
@@ -142,50 +142,7 @@ When refining a page whose direction is recorded, capture it before changing any
 
 ## States
 
-Each `--state` (an open menu, a dialog, hover, focus, an error) is measured with the same checks as its page and the direction contract. evidence.md lists only what the state adds to the page at that width, in a "States" section and in the findings as `state|<name>|…`, so `--compare` tracks a state across passes like anything else:
-
-- the type-size and button-style budgets count page and state together, so the third button style inside a dialog is the page's third;
-- overlays, first-viewport shares (the accent budget), motion, the spacing rhythm and unused faces describe the page at rest and are not checked in a state;
-- a page control that the open state covers is not counted against the state's target sizes; a small close button inside it is;
-- a click that navigates to another page is noted with its path and not measured: capture that page on its own;
-- a name used at two widths (`390:menu` and `1440:menu`) is kept for both, as `menu-390` and `menu-1440`;
-- "nothing new measured" comes with how many more visible text elements the state showed than the page. For a click that changed nothing, it asks you to check the capture rather than calling the state clean.
-
-Write states for every surface that opens or changes in place: menus, dialogs, popovers, validation errors, empty and loading states. Measuring reads the page without scrolling, blurring or moving the pointer, so a menu that closes on scroll stays open while it is measured.
-
-### States with steps
-
-A state that needs more than one action goes in a JSON file, passed with `--states review/states.json` (alongside any `--state` flags):
-
-```json
-[
-  {"name": "signup-error", "width": 390, "steps": [
-    {"fill": "#email", "text": "not-an-email"},
-    {"click": "button[type=submit]"},
-    {"wait": "[role=alert]"}]},
-  {"name": "rates-submenu", "width": 1440, "steps": [{"click": "#more"}, {"click": "#rates"}]},
-  {"name": "search", "width": 1440, "steps": [
-    {"press": "Control+k"}, {"wait": "[role=dialog]", "timeout": 3000}, {"fill": "[role=dialog] input", "text": "harbour"}]}
-]
-```
-
-Each step is one object with one verb, whose value is a selector (Playwright syntax, so `text=Rates` and `>>` work):
-
-| Verb | Does | Also takes |
-|---|---|---|
-| `click`, `hover`, `focus`, `check` | Acts on the first match | |
-| `fill` | Types into a field | `text` (required) |
-| `select` | Chooses an option of a `<select>` | `value` (required) |
-| `press` | Presses a key such as `Escape`, `Enter` or `Control+k` | `on`: a selector to press it in; without it the key goes to the page |
-| `wait` | Waits until the selector is visible | `timeout` in milliseconds, 100 to 30000 (default 5000) |
-
-- The whole file is checked before the browser starts, and every problem is listed at once.
-- A state ends after its last step: when that step is a `wait`, it is measured as soon as the wait is met, otherwise after a short pause.
-- A step that fails (a selector that matches nothing, a wait that times out) is reported with its number, verb and selector, and the state is not measured.
-- A state whose steps load another page is noted, as with `--state`. One whose steps load the same address again (a server-rendered form showing its errors; the query is ignored) is measured and labelled "the page loaded again". One that changes the URL without loading a page (a client-side route: `pushState` or a hash) is measured and labelled "client route /path". This reaches routes that live only in an app's memory. Its findings are what the route adds to the page the steps started from; to audit the route as a page of its own, capture it by URL or with `survey`.
-- What is typed or chosen is never written down: evidence records "fill #email (12 characters)". Where the page shows the value back ("No account for …") and a finding quotes that text, or a console line repeats it (as typed or percent-encoded in an address), it is removed, for values of four characters or more. A word typed in one state is removed from all finding text, so type distinctive values. Screenshots do show it, so type test values, never a real password.
-- On a signed-in app (`--storage-state`), a submit can create records. Use a test account on a local or staging server; capture prints a note whenever states run while signed in. Steps are always written by you, never discovered.
-- A `--state` flag is a one-step state and gives the same evidence as the same step in a file.
+Menus, dialogs, hover, focus, validation errors, and loading, empty and error states are measured as well as captured; what each reports and how to write the states file is in [states.md](states.md).
 
 ## The run dossier
 

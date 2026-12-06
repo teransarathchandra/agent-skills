@@ -33,6 +33,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import urllib.parse
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -1327,7 +1328,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     for name, st in (states or {}).items():
         row = {"name": name, "width": st["width"], "action": st["action"], "selector": st["selector"],
                "steps": st.get("steps") or [], "navigated": st.get("navigated"), "client_route": st.get("client_route"),
-               "reloaded": bool(st.get("reloaded")),
+               "reloaded": bool(st.get("reloaded")), "network": st.get("network") or [], "offline": bool(st.get("offline")),
                "measured": "m" in st and st["width"] in viewports, "new": []}
         if row["measured"]:
             new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
@@ -1502,11 +1503,20 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         lines += ["", "## States", "", "Each state is measured with the page's checks; only what it adds to the page at that width is listed "
                   "(and appears in Findings under `state|<name>|…`). Overlays and first-viewport shares are not checked in a state.", ""]
         for st in ev["states"]:
-            how = (" → ".join(_cell(x) for x in st["steps"]) if len(st.get("steps") or []) > 1
-                   else f"{st['action']} `{_cell(st['selector'])}`")
+            acted = st.get("action") != "load"  # rows from 0.5 evidence have an action and no steps list
+            how = "; ".join(_cell(x) for x in state_conditions(st)) + (
+                "; " if state_conditions(st) and acted else "") + (
+                " → ".join(_cell(x) for x in st["steps"]) if len(st.get("steps") or []) > 1
+                else f"{st['action']} `{_cell(st['selector'])}`" if acted else "")
             head = f"- **{_cell(st['name'])}** at {st['width']} ({how})" + (
                 f", client route {_cell(st['client_route'])}" if st.get("client_route") else "") + (
                 ", the page loaded again" if st.get("reloaded") else "")
+            # Said once, under the heading, and never as one of the state's findings.
+            notes = [f"  - capture note (not a finding): {_cell(r['rule'])} matched no request, so the capture may show the "
+                     "normal page. Rules touch only fetch and XHR requests, and capture waits up to 5 s after the steps for "
+                     "each; check the glob (`**/api/items` does not match `/api/items?page=1`; `**/api/items*` does), the "
+                     "method and the capture." for r in st.get("network") or [] if not r["matched"]]
+            head_at = len(lines)
             if st.get("navigated"):
                 lines.append(f"{head}: the {st['action']} navigated to {_cell(st['navigated'])}, so it was not measured. "
                              "Target a control that opens something in place, or capture that page on its own.")
@@ -1520,6 +1530,7 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             else:
                 lines.append(f"{head}: {len(st['new'])} new:")
                 lines += [f"  - {by_key[k]['confidence']}: {_cell(by_key[k]['what'])} (`{_cell(by_key[k]['where'])}`)" for k in st["new"] if k in by_key]
+            lines[head_at + 1:head_at + 1] = notes
     if ev.get("questions"):
         lines += ["", "## Pattern questions", "", "Each names a patterns.md entry this page shows. Strike it if the brief chose it; otherwise it is a finding.", ""]
         lines += [f"- **{name}**: {_cell(detail)}. Did the brief choose this?" for name, detail in ev["questions"]]
@@ -1698,9 +1709,11 @@ def _url(target: str) -> str:
         return target
 
 
-def _settle(page, settle_ms: int) -> None:
+def _settle(page, settle_ms: int, idle: bool = True) -> None:
+    """`idle` False skips waiting for the network to go quiet: a state that holds a request never would."""
     try:
-        page.wait_for_load_state("networkidle", timeout=10000)
+        if idle:
+            page.wait_for_load_state("networkidle", timeout=10000)
     except Exception:  # noqa: BLE001 - long-polling pages never go idle; carry on
         pass
     page.evaluate("document.fonts ? document.fonts.ready.then(() => true) : true")
@@ -1749,8 +1762,8 @@ def validate_states(data, widths: Sequence[int], taken: Sequence[Tuple[str, int]
         if isinstance(name, str) and name:
             where = f"state {name!r}"
         for k in st:
-            if k not in ("name", "width", "steps", "notes"):
-                errs.append(f"{where}: unknown key {k!r} (a state has name, width, steps and optional notes)")
+            if k not in ("name", "width", "steps", "network", "offline", "notes"):
+                errs.append(f"{where}: unknown key {k!r} (a state has name, width, steps, network, offline and notes)")
         if not isinstance(name, str) or not re.fullmatch(r"[\w-]+", name):
             errs.append(f"{where}: name must be letters, digits, - and _, such as signup-error")
         elif name in RESERVED_STATES or name.startswith("vision-"):
@@ -1763,8 +1776,16 @@ def validate_states(data, widths: Sequence[int], taken: Sequence[Tuple[str, int]
             if (name, width) in seen:
                 errs.append(f"{where}: two states are named {name!r} at {width}")
             seen.add((name, width))
-        if not isinstance(steps, list) or not steps:
-            errs.append(f"{where}: steps must be a non-empty list, such as [{{\"click\": \"button.menu\"}}]")
+        offline = st.get("offline", False)
+        if not isinstance(offline, bool):
+            errs.append(f"{where}: offline is true or false")
+        rules = validate_rules(st.get("network", []), where, errs)
+        conditioned = bool(st.get("network")) or offline is True
+        if steps is None and conditioned:
+            steps = []  # a loading or empty state needs no action
+        if not isinstance(steps, list) or (not steps and not conditioned):
+            errs.append(f"{where}: steps must be a non-empty list, such as [{{\"click\": \"button.menu\"}}], "
+                        "unless the state has network rules or offline")
             continue
         clean = []
         for j, step in enumerate(steps, 1):
@@ -1791,8 +1812,115 @@ def validate_states(data, widths: Sequence[int], taken: Sequence[Tuple[str, int]
                 errs.append(f"{at}: timeout is in milliseconds, from 100 to 30000")
             clean.append(dict(step, verb=verb))
         if isinstance(name, str) and isinstance(width, int):
-            specs.append({"name": name, "width": width, "steps": clean})
+            specs.append({"name": name, "width": width, "steps": clean, "network": rules, "offline": offline is True})
     return specs, errs
+
+
+RULE_ACTIONS = ("hold", "fail", "respond")
+RULE_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+
+
+def validate_rules(rules, where: str, errs: List[str]) -> List[Dict]:
+    """A state's network rules: {match, method?, hold | fail | respond: {status, json | body, content_type?}}."""
+    if not isinstance(rules, list):
+        errs.append(f"{where}: network must be a list of rules, such as [{{\"match\": \"**/api/items*\", \"hold\": true}}]")
+        return []
+    clean = []
+    for i, r in enumerate(rules, 1):
+        at = f"{where}, network rule {i}"
+        if not isinstance(r, dict):
+            errs.append(f"{at} must be an object")
+            continue
+        for k in r:
+            if k not in ("match", "method") + RULE_ACTIONS:
+                errs.append(f"{at}: unknown key {k!r} (a rule has match, method, and one of hold, fail, respond)")
+        if not isinstance(r.get("match"), str) or not r["match"].strip():
+            errs.append(f"{at}: match must be a URL glob, such as **/api/items*")
+        if "method" in r and (not isinstance(r["method"], str) or r["method"].upper() not in RULE_METHODS):
+            errs.append(f"{at}: method is one of {', '.join(RULE_METHODS)}")
+        actions = [a for a in RULE_ACTIONS if a in r]
+        if len(actions) != 1:
+            errs.append(f"{at}: give exactly one of hold, fail, respond")
+            continue
+        action = actions[0]
+        if action in ("hold", "fail") and r[action] is not True:
+            errs.append(f"{at}: {action} is true")
+        if action == "respond":
+            resp = r["respond"]
+            if not isinstance(resp, dict):
+                errs.append(f"{at}: respond is an object such as {{\"status\": 200, \"json\": []}}")
+                continue
+            for k in resp:
+                if k not in ("status", "json", "body", "content_type"):
+                    errs.append(f"{at}: unknown respond key {k!r} (status, json, body, content_type)")
+            status = resp.get("status", 200)
+            if isinstance(status, bool) or not isinstance(status, int) or not 100 <= status <= 599:
+                errs.append(f"{at}: status is an HTTP status from 100 to 599")
+            if "json" in resp and "body" in resp:
+                errs.append(f"{at}: respond takes json or body, not both")
+            if "body" in resp and not isinstance(resp["body"], str):
+                errs.append(f"{at}: body is a string; use json for data")
+            if "content_type" in resp and not isinstance(resp["content_type"], str):
+                errs.append(f"{at}: content_type is a string such as text/html")
+        method = r.get("method")
+        clean.append(dict(r, action=action, method=method.upper() if isinstance(method, str) else ""))
+    return clean
+
+
+def state_conditions(st: Dict) -> List[str]:
+    """A state row's network rules (with what each matched) and offline, as evidence shows them."""
+    out = [f"{r['rule']} (matched {r['matched']})" for r in st.get("network") or []]
+    return out + (["offline"] if st.get("offline") else [])
+
+
+def describe_rule(rule: Dict) -> str:
+    """A rule as evidence shows it. A response body is never written down."""
+    # The glob as written, cut at its query: a query in a URL can carry a token.
+    glob = rule["match"].split("?")[0] + ("?…" if "?" in rule["match"] else "")
+    who = f"{rule['method'] or 'any'} {glob}"
+    if rule["action"] == "hold":
+        return f"{who} held"
+    if rule["action"] == "fail":
+        return f"{who} failed"
+    resp = rule["respond"]
+    kind = " JSON" if "json" in resp else " text" if "body" in resp else ""
+    return f"{who} answered {resp.get('status', 200)}{kind}"
+
+
+def _request_id(request) -> Tuple[str, str, int]:
+    """One request, as the route handler and the response and console listeners all see it."""
+    return (request.method, request.url, id(request))
+
+
+def install_rules(ctx, rules: Sequence[Dict], counts: List[int], routed: set, held: List) -> None:
+    """Route each rule on a state's own context. Only fetch and XHR requests: holding the page, a script or a stylesheet
+    would block the page's load. The latest route is tried first, so rules are added in reverse: the first rule wins."""
+    for i in reversed(range(len(rules))):
+        rule = rules[i]
+
+        def handler(route, request=None, i=i, rule=rule):
+            request = request or route.request
+            if (request.resource_type not in ("fetch", "xhr") or request.is_navigation_request()
+                    or (rule["method"] and request.method != rule["method"])):
+                route.fallback()
+                return
+            counts[i] += 1
+            # What it answered or broke is the state working, not a runtime finding. The request itself, not its URL: a
+            # GET to the address a POST rule answered is still the app's own, and its failure still counts.
+            routed.add(_request_id(request))
+            routed.add(request.url)  # a console line names only the address; the HTTP line is matched by the request
+            if rule["action"] == "hold":
+                held.append(route)
+            elif rule["action"] == "fail":
+                route.abort()
+            else:
+                resp = rule["respond"]
+                # JSON is serialised here, so null is sent as null and a content_type given with it is kept.
+                is_json = "json" in resp
+                route.fulfill(status=resp.get("status", 200),
+                              body=json.dumps(resp["json"]) if is_json else resp.get("body", ""),
+                              content_type=resp.get("content_type", "application/json" if is_json else "text/plain"))
+        ctx.route(rule["match"], handler)
 
 
 def load_states(path: str, widths: Sequence[int], taken: Sequence[Tuple[str, int]] = ()) -> List[Dict]:
@@ -1812,7 +1940,7 @@ def load_states(path: str, widths: Sequence[int], taken: Sequence[Tuple[str, int
 def state_spec(flag: Tuple[int, str, str, str]) -> Dict:
     """A --state WIDTH:NAME=ACTION:SELECTOR as a one-step state."""
     w, name, action, selector = flag
-    return {"name": name, "width": w, "steps": [{"verb": action, action: selector}]}
+    return {"name": name, "width": w, "steps": [{"verb": action, action: selector}], "network": [], "offline": False}
 
 
 def describe_step(step: Dict) -> str:
@@ -1934,16 +2062,30 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     states: Dict[str, Dict] = {}
     landed, status = "", None
 
-    def open_page(w: int):
-        c = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
+    def open_page(w: int, routed: Optional[set] = None, block_workers: bool = False, quiet: Optional[Dict] = None):
+        """A context at width `w`. `routed` holds the URLs a state's rules answered or broke, and `quiet["offline"]` is
+        set once a state takes the browser offline: those failed requests are the state doing what it was asked, not
+        findings. A page error the app throws is still reported."""
+        routed = routed if routed is not None else set()
+        quiet = quiet if quiet is not None else {}
+        extra = {"service_workers": "block"} if block_workers else {}  # a worker's answers bypass routing
+        c = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts, **extra)  # measure.js is injected
         if init:
             c.add_init_script(init)
         pg = c.new_page()
-        # Kept whole here and cut when evidence is built, so a typed value is removed before any cut can split it.
-        pg.on("console", lambda msg: msg.type == "error" and console.append(f"console error: {msg.text[:4000]}"))
+
+        def on_console(msg) -> None:
+            if msg.type != "error":
+                return
+            if msg.text.startswith("Failed to load resource") and (quiet.get("offline") or (msg.location or {}).get("url") in routed):
+                return
+            # Kept whole here and cut when evidence is built, so a typed value is removed before any cut can split it.
+            console.append(f"console error: {msg.text[:4000]}")
+        pg.on("console", on_console)
         pg.on("pageerror", lambda exc: console.append(f"page error: {str(exc)[:4000]}"))
         # Scheme, host and path: a query can carry a token or what a form sent.
-        pg.on("response", lambda r: r.status >= 400 and console.append(f"HTTP {r.status}: {_bare(r.url).split('?')[0]}"))
+        pg.on("response", lambda r: r.status >= 400 and _request_id(r.request) not in routed
+              and console.append(f"HTTP {r.status}: {_bare(r.url).split('?')[0]}"))
         return c, pg
 
     for w in widths:
@@ -2007,55 +2149,77 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             if spec["width"] != w:
                 continue
             name, steps = spec["name"], spec["steps"]
+            rules, offline = spec.get("network") or [], spec.get("offline", False)
+            last = steps[-1] if steps else None
+            st: Dict = {"width": w, "action": last["verb"] if len(steps) == 1 else "steps" if steps else "load",
+                        "selector": (last.get("on") or last[last["verb"]]) if last else "",
+                        "steps": [describe_step(x) for x in steps]}
+            if rules:
+                st["network"] = [{"rule": describe_rule(r), "matched": 0} for r in rules]
+            if offline:
+                st["offline"] = True
+            # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
+            states[name if sum(x["name"] == name for x in specs) == 1 else f"{name}-{w}"] = st
             # Each state starts from a fresh load in its own browser context, so no earlier click, hover or focus, and no
-            # cookie or stored setting an earlier state wrote (a dismissed banner, a chosen theme), leaks into it.
-            sctx, page = open_page(w)
+            # cookie or stored setting an earlier state wrote (a dismissed banner, a chosen theme), leaks into it. Its
+            # network rules live and die with that context.
+            routed: set = set()
+            counts = [0] * len(rules)
+            held: List = []
+            quiet: Dict = {}
+            sctx, page = open_page(w, routed, block_workers=bool(rules), quiet=quiet)
             try:
+                install_rules(sctx, rules, counts, routed, held)
                 page.goto(url, wait_until="load", timeout=args.timeout * 1000)
-                _settle(page, min(args.settle, 600))
+                _settle(page, min(args.settle, 600), idle=not any(r["action"] == "hold" for r in rules))
+                if offline:
+                    quiet["offline"] = True
+                    sctx.set_offline(True)
                 page.mouse.move(0, 0)
                 here = page.url  # where the load landed (after any redirect): the state is of this page
-                # A marker on this document: gone after the steps means a new page loaded; still there with a new URL means
-                # the app changed route in place (pushState, a hash route), which is a state of this page and is measured.
+                # A marker on this document: gone after the steps means a new page loaded; still there with a new URL
+                # means the app changed route in place (pushState, a hash route), a state of this page, measured.
                 marker = f"atelier-{w}-{name}"
-                last = steps[-1]
-                st: Dict = {"width": w, "action": last["verb"] if len(steps) == 1 else "steps",
-                            "selector": last.get("on") or last[last["verb"]], "steps": [describe_step(x) for x in steps]}
-                # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
-                states[name if sum(x["name"] == name for x in specs) == 1 else f"{name}-{w}"] = st
                 try:
-                    try:
-                        page.evaluate("m => { window.__atelierDocument = m; }", marker)
-                    except Exception:  # noqa: BLE001 - a late redirect or reload replaced the document: mark the one it settled on
-                        page.wait_for_load_state("load", timeout=args.timeout * 1000)
-                        here = page.url
-                        page.evaluate("m => { window.__atelierDocument = m; }", marker)
-                    run_steps(page, steps)
-                    if steps[-1]["verb"] != "wait":
-                        page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
-                    sshot = out / f"{w}-{name}.png"
-                    page.screenshot(path=str(sshot))
-                    captures[f"{w} {name}"] = str(sshot)
-                    try:
-                        same_document = page.evaluate("() => window.__atelierDocument") == marker
-                    except Exception:  # noqa: BLE001 - the context was destroyed by a navigation still under way
-                        page.wait_for_load_state("load", timeout=args.timeout * 1000)
-                        same_document = False
-                    if not same_document and not _same_page(page.url, here):
-                        # Another page is not a state of this one. Path only: a query can carry a token.
-                        st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
-                    else:
-                        if not same_document:
-                            # The same page loaded again, as a server-rendered form does when it shows its errors.
-                            st["reloaded"] = True
-                        elif not _same_url(page.url, here):
-                            st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
-                        st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
-                except StepFailed as exc:
-                    console.append(f"state {name} at {w}: {exc}")
-                except Exception as exc:  # noqa: BLE001
-                    console.append(f"state {name} at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
+                    page.evaluate("m => { window.__atelierDocument = m; }", marker)
+                except Exception:  # noqa: BLE001 - a late redirect or reload replaced the document: mark the one it settled on
+                    page.wait_for_load_state("load", timeout=args.timeout * 1000)
+                    here = page.url
+                    page.evaluate("m => { window.__atelierDocument = m; }", marker)
+                run_steps(page, steps)
+                # Apps fetch after hydration, often after load: wait until every rule has met its request.
+                deadline = time.monotonic() + 5
+                while not all(counts) and time.monotonic() < deadline:
+                    page.wait_for_timeout(100)
+                if not last or last["verb"] != "wait":
+                    page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
+                sshot = out / f"{w}-{name}.png"
+                page.screenshot(path=str(sshot))
+                captures[f"{w} {name}"] = str(sshot)
+                try:
+                    same_document = page.evaluate("() => window.__atelierDocument") == marker
+                except Exception:  # noqa: BLE001 - the context was destroyed by a navigation still under way
+                    page.wait_for_load_state("load", timeout=args.timeout * 1000)
+                    same_document = False
+                if not same_document and not _same_page(page.url, here):
+                    # Another page is not a state of this one. Path only: a query can carry a token.
+                    st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
+                else:
+                    if not same_document:
+                        # The same page loaded again, as a server-rendered form does when it shows its errors.
+                        st["reloaded"] = True
+                    elif not _same_url(page.url, here):
+                        st["client_route"] = route_label(_bare(page.url).split("?")[0], url)
+                    st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
+            except StepFailed as exc:
+                console.append(f"state {name} at {w}: {exc}")
+            except Exception as exc:  # noqa: BLE001
+                console.append(f"state {name} at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
             finally:
+                if rules:  # what each rule met, also when a step or the load failed
+                    st["network"] = [{"rule": describe_rule(r), "matched": n} for r, n in zip(rules, counts)]
+                # A held request is left held: closing the context ends it without telling the page it failed, which
+                # could make the app throw and add a runtime error the capture itself caused.
                 sctx.close()
         page = width_page
         if args.pseudo_locale and w in (max(widths), min(widths)):
@@ -2867,7 +3031,11 @@ def render_dossier(run: Dict, out: Path) -> str:
             for st in last["ev"]["states"]:
                 what = (f"navigated to {st['navigated']}; not measured" if st.get("navigated") else
                         "not measured" if not st.get("measured") else f"{len(st['new'])} new finding(s)" if st["new"] else "nothing new measured")
-                how = (e(" → ".join(st["steps"])) if len(st.get("steps") or []) > 1 else f"{e(st['action'])} <code>{e(st['selector'])}</code>")
+                cond = state_conditions(st)
+                acted = st.get("action") != "load"
+                how = e("; ".join(cond)) + ("; " if cond and acted else "") + (
+                    e(" → ".join(st["steps"])) if len(st.get("steps") or []) > 1
+                    else f"{e(st['action'])} <code>{e(st['selector'])}</code>" if acted else "")
                 route = (f", client route {e(st['client_route'])}" if st.get("client_route") else
                          ", the page loaded again" if st.get("reloaded") else "")
                 parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({how}){route}: {e(what)}</li>")
