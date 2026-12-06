@@ -50,7 +50,7 @@ Pattern ids, and the patterns.md entry each stands for: `gradient` (overused gra
 
 ## What is checked
 
-evidence.md gains a "Direction conformance" table (declared, rendered, result) and a `direction` finding for each aspect that is off. Measured at the widest width.
+evidence.md gains a "Direction conformance" table (declared, rendered, result) and a `direction` finding for each aspect that is off. The table is the widest width; findings come from every width ([evidence.md](evidence.md#what-each-check-means-and-its-limits)), and a line under the table names aspects off only at a narrower one.
 
 | Aspect | Off when | Confidence |
 |---|---|---|
@@ -101,5 +101,5 @@ On one page a budget can hold while the product breaks it: four pages with four 
 - Accent share counts painted fills in the first viewport; accent text and SVG fills are not counted. A fill nested in another counts once, and is taken out of the fill it covers; overlapping siblings (an absolutely positioned badge over a banner) can still overlap.
 - Spacing reads gaps between stacked siblings, not padding or horizontal gaps.
 - Faces are read from each element's first declared family, and "loaded" means the page's `document.fonts` loaded it. A face installed on the capturing machine but not served as a web font is reported as a fallback, because visitors will not have it; system faces (Georgia, Verdana, system-ui) are exempt.
-- Everything is measured at the widest captured width; responsive variants are judged from the captures.
+- The accent budget, spacing rhythm, avoid list and unused faces are measured at the widest captured width only. Faces, palette, radii, shadows, motion and the type-size and button-style budgets are checked at every width, so a radius that only a mobile media query applies is a finding at 390. Budgets are counted per width, never across widths: fluid type renders other sizes at each width.
 - A button style is a signature of its rendered fill, text colour, corners, border, font size and weight, and height (rounded to 4px). Hover and focus styles are not part of it; a disabled button is not counted.
