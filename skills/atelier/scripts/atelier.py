@@ -1344,8 +1344,13 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
     merged: Dict[str, Dict] = {}
     for f in findings:
         if f["key"] in merged:
-            if f["width"] and f["width"] not in merged[f["key"]]["widths"]:
-                merged[f["key"]]["widths"].append(f["width"])
+            m = merged[f["key"]]
+            if f["width"] and f["width"] not in m["widths"]:
+                m["widths"].append(f["width"])
+                # A direction finding is a measured count against the contract: a narrower layout's own count is kept
+                # (8px corners on 1 element at 1440 and on 8 at 390), not folded into the widest width's text.
+                if f["check"] == "direction" and f["what"] != m["what"].split("; at ")[0]:
+                    m["what"] += f"; at {f['width']}: {f['what']}"
             continue
         f = dict(f, widths=[f["width"]] if f["width"] else [])
         f.pop("width")

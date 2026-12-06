@@ -225,6 +225,13 @@ class EveryWidth(unittest.TestCase):
         self.assertEqual(len(shadow), 1)
         self.assertEqual(shadow[0]["widths"], [1440, 390])
         self.assertEqual(ev["direction"]["narrower"], [], "off at the widest too: the table already says so")
+        # The same radius on 1 element at 1440 and on 8 at 390: both counts are reported.
+        def radius(n, **over):
+            return measure(ground="#f4f1ea", anatomy={"radii": {"8": {"count": n, "selector": "div.card"}}, "controls": {}}, **over)
+        ev = at.build_evidence("http://x/", {1440: radius(1), 390: radius(8, viewport={"width": 390, "height": 844, "dpr": 1})}, direction=d)
+        r8 = next(f for f in ev["findings"] if f["key"] == "direction|radius|8")
+        self.assertEqual(r8["what"], "corner radius 8px on 1 element(s); the direction allows 0, 4; "
+                                     "at 390: corner radius 8px on 8 element(s); the direction allows 0, 4")
 
 
 class Server:
