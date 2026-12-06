@@ -11,6 +11,7 @@ import io
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -29,7 +30,8 @@ STATES = [
     {"name": "unreachable", "width": 1440, "network": [{"match": API, "fail": True}]},
     {"name": "offline", "width": 1440, "offline": True},
     {"name": "wrong-method", "width": 1440, "network": [{"match": API, "method": "POST", "hold": True}]},
-    {"name": "guarded", "width": 1440, "network": [{"match": "**/data.html", "hold": True}, {"match": "**/data.css", "fail": True}]},
+    {"name": "guarded", "width": 1440, "network": [{"match": "**/data.html", "hold": True}, {"match": "**/data.css", "fail": True},
+                                                  {"match": "**/*.js", "fail": True}]},
     # Only the refresh, a second after the click, is held: the first load goes through.
     {"name": "refresh-loading", "width": 1440, "network": [{"match": "**/api/moorings*fresh*", "hold": True}], "steps": [{"click": "#refresh"}]},
     {"name": "refresh-error", "width": 1440, "network": [{"match": API, "respond": {"status": 503, "json": {"error": SECRET}}}],
@@ -170,8 +172,10 @@ class NetworkEndToEnd(unittest.TestCase):
             held.write_text(json.dumps(STATES[:1]), encoding="utf-8")
             run(["capture", url + "?worker", "--out", str(cls.root / "worker"), "--widths", "1440", "--settle", "100", "--tabs", "0",
                  "--no-reduced-motion", "--states", str(held)])
+            t = time.monotonic()
             run(["capture", url + "?nocatch", "--out", str(cls.root / "nocatch"), "--widths", "1440", "--settle", "100", "--tabs", "0",
                  "--no-reduced-motion", "--states", str(held)])
+            cls.held_seconds = time.monotonic() - t
         cls.ev = json.loads((cls.root / "pass1" / "evidence.json").read_text(encoding="utf-8"))
         cls.md = (cls.root / "pass1" / "evidence.md").read_text(encoding="utf-8")
         cls.rows = {s["name"]: s for s in cls.ev["states"]}
@@ -213,6 +217,10 @@ class NetworkEndToEnd(unittest.TestCase):
         self.assertEqual([f["what"] for f in ev["findings"] if f["check"] == "runtime"], [],
                          "a page with no error handling would throw if the held request were failed when the capture ends")
 
+    def test_a_held_state_does_not_wait_for_a_quiet_network(self):
+        # Waiting for the network to go quiet would cost the full 10 s timeout, since a held request never ends.
+        self.assertLess(self.held_seconds, 9, f"a page and one held state took {self.held_seconds:.1f} s")
+
     def test_what_a_rule_met_is_kept_when_a_step_fails(self):
         row = self.rows["broken-loading"]
         self.assertEqual((row["measured"], row["network"][0]["matched"]), (False, 1))
@@ -227,7 +235,7 @@ class NetworkEndToEnd(unittest.TestCase):
         self.assertEqual(self.rows["wrong-method"]["network"], [{"rule": "POST **/api/moorings* held", "matched": 0}])
         self.assertIn("  - capture note (not a finding): POST **/api/moorings* held matched no request", self.md)
         guarded = self.rows["guarded"]
-        self.assertEqual([r["matched"] for r in guarded["network"]], [0, 0], "the page and its stylesheet are never touched")
+        self.assertEqual([r["matched"] for r in guarded["network"]], [0, 0, 0], "the page, its stylesheet and its script are never touched")
         self.assertEqual((guarded["measured"], guarded["new"], guarded["text_delta"]), (True, [], 0))
 
     def test_other_states_are_unaffected(self):

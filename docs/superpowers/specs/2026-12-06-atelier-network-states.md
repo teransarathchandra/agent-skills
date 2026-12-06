@@ -56,5 +56,5 @@ Playwright's own documentation notes that requests a service worker answers are 
 - [x] The base page and the other states are unaffected by any state's rules.
 - [x] A rule on the page's own address, a script or a stylesheet leaves it alone.
 - [x] Response bodies appear in no written file.
-- [x] Each fix fails its test when removed.
+- [x] Each mechanism fails a test when removed: the fetch-and-XHR filter, waiting for matches, skipping the quiet-network wait for held requests, offline, quieting the failures a state caused (rules and offline), service-worker blocking, and keeping held requests held. Not tested this way: moving each state's load inside its own error handling, which has no deterministic failing load.
 - [x] A real site, read-only by nature (matched requests never reach the server): a search's request held and failed after typing a query, confirmed from the screenshots.

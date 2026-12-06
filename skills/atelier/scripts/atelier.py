@@ -2054,10 +2054,12 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     states: Dict[str, Dict] = {}
     landed, status = "", None
 
-    def open_page(w: int, routed: Optional[set] = None, block_workers: bool = False):
-        """A context at width `w`. `routed` holds the URLs a state's rules answered or broke: their failed-request
-        lines are the state doing what it was asked, not findings. A page error the app throws is still reported."""
+    def open_page(w: int, routed: Optional[set] = None, block_workers: bool = False, quiet: Optional[Dict] = None):
+        """A context at width `w`. `routed` holds the URLs a state's rules answered or broke, and `quiet["offline"]` is
+        set once a state takes the browser offline: those failed requests are the state doing what it was asked, not
+        findings. A page error the app throws is still reported."""
         routed = routed if routed is not None else set()
+        quiet = quiet if quiet is not None else {}
         extra = {"service_workers": "block"} if block_workers else {}  # a worker's answers bypass routing
         c = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts, **extra)  # measure.js is injected
         if init:
@@ -2067,7 +2069,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
         def on_console(msg) -> None:
             if msg.type != "error":
                 return
-            if msg.text.startswith("Failed to load resource") and (msg.location or {}).get("url") in routed:
+            if msg.text.startswith("Failed to load resource") and (quiet.get("offline") or (msg.location or {}).get("url") in routed):
                 return
             # Kept whole here and cut when evidence is built, so a typed value is removed before any cut can split it.
             console.append(f"console error: {msg.text[:4000]}")
@@ -2156,12 +2158,14 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             routed: set = set()
             counts = [0] * len(rules)
             held: List = []
-            sctx, page = open_page(w, routed, block_workers=bool(rules))
+            quiet: Dict = {}
+            sctx, page = open_page(w, routed, block_workers=bool(rules), quiet=quiet)
             try:
                 install_rules(sctx, rules, counts, routed, held)
                 page.goto(url, wait_until="load", timeout=args.timeout * 1000)
                 _settle(page, min(args.settle, 600), idle=not any(r["action"] == "hold" for r in rules))
                 if offline:
+                    quiet["offline"] = True
                     sctx.set_offline(True)
                 page.mouse.move(0, 0)
                 here = page.url  # where the load landed (after any redirect): the state is of this page

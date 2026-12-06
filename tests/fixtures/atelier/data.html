@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Harbour: moorings</title>
-<link rel="stylesheet" href="data.css"></head>
+<link rel="stylesheet" href="data.css">
+<script src="data.js"></script></head>
 <body>
 <main>
   <h1>Moorings tonight</h1>
@@ -52,7 +53,11 @@
   document.getElementById("refresh").addEventListener("click", function () {
     setTimeout(function () { show('<div class="skeleton"></div><div class="skeleton"></div>'); list.setAttribute("aria-busy", "true"); load(true); }, 1000);
   });
-  window.addEventListener("offline", function () { document.getElementById("offline").hidden = false; });
+  // Going offline shows the note and, as real apps do, tries to sync: a request the offline state itself makes fail.
+  window.addEventListener("offline", function () {
+    document.getElementById("offline").hidden = false;
+    fetch("/api/sync.json").catch(function () {});
+  });
 </script>
 </body>
 </html>
