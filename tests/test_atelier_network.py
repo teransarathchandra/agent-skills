@@ -15,9 +15,9 @@ import unittest
 from pathlib import Path
 
 try:  # `python -m unittest discover -s tests` puts tests/ on the path; `-m unittest tests.x` imports the package
-    from test_atelier_tools import FIXTURES, at, browser_available, measure
+    from test_atelier_tools import FIXTURES, at, browser_available, measure, text_group
 except ImportError:  # pragma: no cover
-    from tests.test_atelier_tools import FIXTURES, at, browser_available, measure
+    from tests.test_atelier_tools import FIXTURES, at, browser_available, measure, text_group
 
 DIRECTION = FIXTURES / "states-direction.json"
 SECRET = "BODY-SECRET-42"
@@ -35,6 +35,7 @@ STATES = [
     {"name": "refresh-error", "width": 1440, "network": [{"match": API, "respond": {"status": 503, "json": {"error": SECRET}}}],
      "steps": [{"click": "#refresh"}, {"wait": ".banner"}]},
     {"name": "plain", "width": 1440, "steps": [{"hover": "#refresh"}]},
+    {"name": "broken-loading", "width": 1440, "network": [{"match": API, "hold": True}], "steps": [{"click": "#missing"}]},
 ]
 
 
@@ -88,16 +89,56 @@ class Validate(unittest.TestCase):
                           "any **/api/moorings* answered 500 text", "any **/api/moorings* failed"])
         self.assertNotIn(SECRET, " ".join(at.describe_rule(r) for r in rules))
 
+    def test_a_bad_method_is_listed_not_raised(self):
+        for method in (5, True, ["GET"]):
+            _specs, errs = at.validate_states([{"name": "s", "width": 1440, "network": [{"match": API, "method": method, "hold": True}]}], [1440])
+            self.assertEqual(errs, ["state 's', network rule 1: method is one of GET, POST, PUT, PATCH, DELETE"])
+
+    def test_a_glob_is_recorded_without_its_query(self):
+        rule = {"match": "https://api.example.com/v1/data?api_key=SECRET*", "method": "", "action": "hold"}
+        self.assertEqual(at.describe_rule(rule), "any https://api.example.com/v1/data?… held")
+
+    def test_what_a_respond_rule_sends(self):
+        sent = []
+
+        class Route:
+            def __init__(self, url):
+                self.request = type("R", (), {"resource_type": "fetch", "method": "GET", "url": url, "is_navigation_request": lambda self: False})()
+
+            def fulfill(self, **kw):
+                sent.append(kw)
+
+        class Ctx:
+            def route(self, match, handler):
+                self.handler = handler
+        for resp, want in (({"json": None}, ("null", "application/json")),
+                           ({"status": 200, "json": [], "content_type": "application/problem+json"}, ("[]", "application/problem+json")),
+                           ({"status": 500, "body": "oops"}, ("oops", "text/plain"))):
+            ctx, counts, routed = Ctx(), [0], set()
+            specs, _errs = at.validate_states([{"name": "s", "width": 1440, "network": [{"match": API, "respond": resp}]}], [1440])
+            at.install_rules(ctx, specs[0]["network"], counts, routed, [])
+            route = Route("http://x/api/moorings.json")
+            ctx.handler(route, route.request)
+            self.assertEqual((sent[-1]["body"], sent[-1]["content_type"], sent[-1]["status"]), want + (resp.get("status", 200),))
+            self.assertEqual((counts, routed), ([1], {"http://x/api/moorings.json"}))
+
     def test_a_rule_that_matched_nothing_is_noted(self):
         ev = at.build_evidence("http://x/", {1440: measure()}, states={
             "empty": {"width": 1440, "action": "load", "selector": "", "steps": [], "m": measure(),
                       "network": [{"rule": "GET **/api/items held", "matched": 0}]},
             "late": {"width": 1440, "action": "load", "selector": "", "steps": [], "m": measure(), "offline": True}})
         md = at.render_markdown(ev, None, "")
-        self.assertIn("- **empty** at 1440 (GET **/api/items held (matched 0)): nothing new measured.", md)
-        self.assertIn("  - note: GET **/api/items held matched no request, so this may show the normal page.", md)
+        self.assertIn("- **empty** at 1440 (GET **/api/items held (matched 0)): nothing new measured.\n"
+                      "  - capture note (not a finding): GET **/api/items held matched no request", md)
         self.assertIn("- **late** at 1440 (offline): nothing new measured.", md)
         self.assertEqual(ev["states"][1]["offline"], True)
+        ev = at.build_evidence("http://x/", {1440: measure()}, states={"wrong": {
+            "width": 1440, "action": "load", "selector": "", "steps": [], "network": [{"rule": "any **/api/x held", "matched": 0}],
+            "m": measure(text=[text_group("#9a9a9a", "#ffffff", selector="p.faint")])}})
+        lines = at.render_markdown(ev, None, "").splitlines()
+        i = lines.index("- **wrong** at 1440 (any **/api/x held (matched 0)): 1 new:")
+        self.assertTrue(lines[i + 1].startswith("  - capture note (not a finding): any **/api/x held"), lines[i + 1])
+        self.assertTrue(lines[i + 2].startswith("  - measured: "), "the state's findings follow the note")
 
 
 class Server:
@@ -128,6 +169,8 @@ class NetworkEndToEnd(unittest.TestCase):
             held = cls.root / "held.json"
             held.write_text(json.dumps(STATES[:1]), encoding="utf-8")
             run(["capture", url + "?worker", "--out", str(cls.root / "worker"), "--widths", "1440", "--settle", "100", "--tabs", "0",
+                 "--no-reduced-motion", "--states", str(held)])
+            run(["capture", url + "?nocatch", "--out", str(cls.root / "nocatch"), "--widths", "1440", "--settle", "100", "--tabs", "0",
                  "--no-reduced-motion", "--states", str(held)])
         cls.ev = json.loads((cls.root / "pass1" / "evidence.json").read_text(encoding="utf-8"))
         cls.md = (cls.root / "pass1" / "evidence.md").read_text(encoding="utf-8")
@@ -161,8 +204,20 @@ class NetworkEndToEnd(unittest.TestCase):
         self.assertGreater(self.rows["offline"]["text_delta"], 0)
 
     def test_what_the_state_caused_is_not_a_runtime_finding_but_what_the_app_threw_is(self):
-        runtime = sorted(k for k in self.keys if k.startswith("runtime|"))
+        runtime = sorted(k for k in self.keys if k.startswith("runtime|") and not k.startswith("runtime|state broken-loading"))
         self.assertEqual(runtime, ["runtime|page error: moorings answered 500", "runtime|page error: moorings answered 503"])
+
+    def test_a_held_request_is_never_failed_afterwards(self):
+        ev = json.loads((self.root / "nocatch" / "evidence.json").read_text(encoding="utf-8"))
+        self.assertEqual(ev["states"][0]["network"][0]["matched"], 1)
+        self.assertEqual([f["what"] for f in ev["findings"] if f["check"] == "runtime"], [],
+                         "a page with no error handling would throw if the held request were failed when the capture ends")
+
+    def test_what_a_rule_met_is_kept_when_a_step_fails(self):
+        row = self.rows["broken-loading"]
+        self.assertEqual((row["measured"], row["network"][0]["matched"]), (False, 1))
+        self.assertIn("runtime|state broken-loading at 1440: step 1 (click #missing) failed", " ".join(self.keys))
+        self.assertNotIn("any **/api/moorings* held matched no request", self.md)
 
     def test_a_request_made_after_the_steps_is_waited_for(self):
         self.assertEqual(self.rows["refresh-loading"]["network"][0]["matched"], 1)
@@ -170,7 +225,7 @@ class NetworkEndToEnd(unittest.TestCase):
 
     def test_rules_that_match_nothing(self):
         self.assertEqual(self.rows["wrong-method"]["network"], [{"rule": "POST **/api/moorings* held", "matched": 0}])
-        self.assertIn("  - note: POST **/api/moorings* held matched no request", self.md)
+        self.assertIn("  - capture note (not a finding): POST **/api/moorings* held matched no request", self.md)
         guarded = self.rows["guarded"]
         self.assertEqual([r["matched"] for r in guarded["network"]], [0, 0], "the page and its stylesheet are never touched")
         self.assertEqual((guarded["measured"], guarded["new"], guarded["text_delta"]), (True, [], 0))

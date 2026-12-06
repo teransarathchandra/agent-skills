@@ -76,13 +76,14 @@ These states depend on the server, not on the user, so a builder with a seeded l
 | `method` | Optional: GET, POST, PUT, PATCH or DELETE. Without it, any method |
 | `hold: true` | The request never completes while the state is measured: the loading state |
 | `fail: true` | The request fails as a network error would: the offline or unreachable state |
-| `respond` | An answer: `status` (default 200) and `json` (any JSON value) or `body` (text, with an optional `content_type`): the empty state, a server error |
+| `respond` | An answer: `status` (default 200) and `json` (any JSON value, `null` included; sent as `application/json` unless `content_type` says otherwise) or `body` (text, `text/plain` unless `content_type` says otherwise): the empty state, a server error |
 
 - `steps` are optional when a state has `network` or `offline`. `"offline": true` takes the browser offline after the page has loaded, for offline banners and retry prompts.
 - Rules touch only requests the page makes with `fetch` or XHR. The page itself, its scripts, styles, images and fonts load normally, so a rule cannot break the capture.
 - After the steps, capture waits up to 5 s for every rule to meet a request, because apps fetch after they start, often after the page's load. A rule that matched nothing is noted on the state ("may show the normal page"): check the glob, the method and the capture.
 - Each state has its own browser context, so its rules never touch the page's own capture or the other states. Service workers are blocked in a state with rules; otherwise an offline-first app answers from its worker and every rule silently does nothing.
 - The failed requests a state caused (the 500 it answered, the request it failed) are not runtime findings. An error the app throws in response is: "the app throws when the API fails" is a defect.
-- Evidence records each rule as "GET `**/api/moorings*` answered 200 JSON (matched 1)". Bodies are never written down.
+- Evidence records each rule as "GET `**/api/moorings*` answered 200 JSON (matched 1)". Bodies are never written down, and a glob is cut at its query (`…?…`), since a query can carry a key. A rule that matched nothing gets a capture note under the state's heading, which is not a finding. What each rule met is kept when a step fails.
+- A held request stays held until the capture closes the state's browser; it is never failed afterwards, which would make an app with no error handling throw an error the capture caused.
 - No request a rule matches reaches the server, so these states are safe on a real site. A request no rule matches still does.
 - Not covered: GraphQL (one endpoint serves every query, so a glob cannot tell them apart), WebSockets and server-sent events, and pages whose data arrives inside the HTML (seed the server instead).

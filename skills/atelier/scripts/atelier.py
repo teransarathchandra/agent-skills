@@ -1511,6 +1511,12 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             head = f"- **{_cell(st['name'])}** at {st['width']} ({how})" + (
                 f", client route {_cell(st['client_route'])}" if st.get("client_route") else "") + (
                 ", the page loaded again" if st.get("reloaded") else "")
+            # Said once, under the heading, and never as one of the state's findings.
+            notes = [f"  - capture note (not a finding): {_cell(r['rule'])} matched no request, so the capture may show the "
+                     "normal page. Rules touch only fetch and XHR requests, and capture waits up to 5 s after the steps for "
+                     "each; check the glob (`**/api/items` does not match `/api/items?page=1`; `**/api/items*` does), the "
+                     "method and the capture." for r in st.get("network") or [] if not r["matched"]]
+            head_at = len(lines)
             if st.get("navigated"):
                 lines.append(f"{head}: the {st['action']} navigated to {_cell(st['navigated'])}, so it was not measured. "
                              "Target a control that opens something in place, or capture that page on its own.")
@@ -1524,11 +1530,7 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
             else:
                 lines.append(f"{head}: {len(st['new'])} new:")
                 lines += [f"  - {by_key[k]['confidence']}: {_cell(by_key[k]['what'])} (`{_cell(by_key[k]['where'])}`)" for k in st["new"] if k in by_key]
-            for r in st.get("network") or []:
-                if not r["matched"]:
-                    lines.append(f"  - note: {_cell(r['rule'])} matched no request, so this may show the normal page. Rules touch "
-                                 "only fetch and XHR requests made within 5 s of the steps; check the glob (`**/api/items` does not "
-                                 "match `/api/items?page=1`; `**/api/items*` does), the method and the capture.")
+            lines[head_at + 1:head_at + 1] = notes
     if ev.get("questions"):
         lines += ["", "## Pattern questions", "", "Each names a patterns.md entry this page shows. Strike it if the brief chose it; otherwise it is a finding.", ""]
         lines += [f"- **{name}**: {_cell(detail)}. Did the brief choose this?" for name, detail in ev["questions"]]
@@ -1860,7 +1862,8 @@ def validate_rules(rules, where: str, errs: List[str]) -> List[Dict]:
                 errs.append(f"{at}: body is a string; use json for data")
             if "content_type" in resp and not isinstance(resp["content_type"], str):
                 errs.append(f"{at}: content_type is a string such as text/html")
-        clean.append(dict(r, action=action, method=(r.get("method") or "").upper()))
+        method = r.get("method")
+        clean.append(dict(r, action=action, method=method.upper() if isinstance(method, str) else ""))
     return clean
 
 
@@ -1872,7 +1875,9 @@ def state_conditions(st: Dict) -> List[str]:
 
 def describe_rule(rule: Dict) -> str:
     """A rule as evidence shows it. A response body is never written down."""
-    who = f"{rule['method'] or 'any'} {rule['match']}"
+    # The glob as written, cut at its query: a query in a URL can carry a token.
+    glob = rule["match"].split("?")[0] + ("?…" if "?" in rule["match"] else "")
+    who = f"{rule['method'] or 'any'} {glob}"
     if rule["action"] == "hold":
         return f"{who} held"
     if rule["action"] == "fail":
@@ -1902,11 +1907,11 @@ def install_rules(ctx, rules: Sequence[Dict], counts: List[int], routed: set, he
                 route.abort()
             else:
                 resp = rule["respond"]
-                if "json" in resp:
-                    route.fulfill(status=resp.get("status", 200), json=resp["json"])
-                else:
-                    route.fulfill(status=resp.get("status", 200), body=resp.get("body", ""),
-                                  content_type=resp.get("content_type", "text/plain"))
+                # JSON is serialised here, so null is sent as null and a content_type given with it is kept.
+                is_json = "json" in resp
+                route.fulfill(status=resp.get("status", 200),
+                              body=json.dumps(resp["json"]) if is_json else resp.get("body", ""),
+                              content_type=resp.get("content_type", "application/json" if is_json else "text/plain"))
         ctx.route(rule["match"], handler)
 
 
@@ -2174,8 +2179,6 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
                 deadline = time.monotonic() + 5
                 while not all(counts) and time.monotonic() < deadline:
                     page.wait_for_timeout(100)
-                if rules:
-                    st["network"] = [{"rule": describe_rule(r), "matched": n} for r, n in zip(rules, counts)]
                 if not last or last["verb"] != "wait":
                     page.wait_for_timeout(450)  # after a wait step, what was waited for is already there
                 sshot = out / f"{w}-{name}.png"
@@ -2201,11 +2204,10 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             except Exception as exc:  # noqa: BLE001
                 console.append(f"state {name} at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
             finally:
-                for route in held:  # never answered: let them go before the context closes
-                    try:
-                        route.abort()
-                    except Exception:  # noqa: BLE001
-                        pass
+                if rules:  # what each rule met, also when a step or the load failed
+                    st["network"] = [{"rule": describe_rule(r), "matched": n} for r, n in zip(rules, counts)]
+                # A held request is left held: closing the context ends it without telling the page it failed, which
+                # could make the app throw and add a runtime error the capture itself caused.
                 sctx.close()
         page = width_page
         if args.pseudo_locale and w in (max(widths), min(widths)):

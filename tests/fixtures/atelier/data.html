@@ -31,7 +31,12 @@
   }
   // With ?worker, an offline-first app: once its service worker controls the page, the worker answers the API.
   // Registration is not waited on, as in most apps; without a worker the page fetches from the network.
-  if (location.search.indexOf("worker") >= 0) {
+  // With ?nocatch, a fetch with no error handling: a request that fails late becomes an uncaught error.
+  if (location.search.indexOf("nocatch") >= 0) {
+    setTimeout(function () {
+      fetch("/api/moorings.json").then(function (r) { return r.json(); }).then(function (rows) { show("<p>" + rows.length + " moorings</p>"); });
+    }, 150);
+  } else if (location.search.indexOf("worker") >= 0) {
     var loaded = false;
     var once = function () { if (!loaded) { loaded = true; load(); } };
     if (navigator.serviceWorker) {
