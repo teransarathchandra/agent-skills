@@ -155,7 +155,7 @@ For a corner radius, a shadow (box, text or drop), and a colour finding (contras
 - the rule's selector, its file and line, and the declaration (`.card` in src/card.scss:8: `border-radius: 12px`);
 - for a `var()`, where each custom property is defined and its value (`--radius-lg = 16px, from :root in src/tokens.css:5`): the fix is usually the token;
 - the style attribute, `!important`, an inherited colour ("inherited from 2 levels up"), the browser's default, or a stylesheet a script built (CSS-in-JS), when that is where it comes from;
-- for `currentColor`, where the text colour it repeats is decided. `color: inherit` (a reset's `a { color: inherit }`) is never named as the source: the ancestor that decides the colour is;
+- for `currentColor`, where the text colour it repeats is decided. `inherit` (a reset's `a { color: inherit }`, or `border-radius: inherit`) is never named as the source: the ancestor that decides the value is;
 - a different rule at a narrower width, after the widest one's ("; at 390: …"), when a media query sets the same value there.
 
 Lines are the original source's when the stylesheet has a source map (Sass, PostCSS, CSS modules; for Vite set `css.devSourcemap: true`), read only from a `data:` URI or the site being captured (never an address the page names elsewhere), and refused past 5 MB. Without a map, the line is in the served CSS (in a minified file, with its column); Vite's injected styles still name their file. A utility class (`.rounded-xl`) is named as the selector: change the element's classes, not the generated sheet. Paths are relative to the folder capture ran in, or a path on the site; never absolute.
