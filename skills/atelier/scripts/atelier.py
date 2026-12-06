@@ -11,6 +11,7 @@ Python 3.9+, standard library only. Playwright is needed only for commands that 
     python scripts/atelier.py capture <url> --out review/pass2 --direction review/directions.json --references review/references/*/evidence.json
     python scripts/atelier.py survey <url> --out review/survey --routes /pricing /docs [--discover] [--direction review/directions.json]
     python scripts/atelier.py capture <url> --out review/pass2-dark --scheme dark [--dark-class dark] [--storage-state auth.json]
+    python scripts/atelier.py dossier review   # writes review/dossier.html
     python scripts/atelier.py contrast "#141714" "#ff7a29" ["#6b726b" "#ffffff" ...]
     python scripts/atelier.py vision ok=#30a46c danger=#e5484d [...]
     python scripts/atelier.py board directions.json --out review/directions
@@ -1195,11 +1196,77 @@ def direction_conformance(m: Dict, d: Dict, width: int, questions: Sequence[Tupl
 
 # --------------------------------------------------------------------------- evidence assembly
 
+# Checks that do not describe a state: a menu or dialog covers the page by design, and first-viewport shares, motion,
+# spacing rhythm, unused faces and pattern signals describe the page at rest. Budgets are counted over page plus state.
+STATE_DROP_CHECKS = {"overlay"}
+STATE_DROP_RULES = {"accent", "scheme", "avoid", "motion", "spacing", "type-scale", "controls"}
+
+
+def _state_checks(m: Dict, width: int, direction: Optional[Dict], scheme: Optional[str]) -> List[Dict]:
+    found = analyse_viewport(m, width) + vision_findings(m, width) + token_findings(m, width)[0]
+    if direction:
+        for f in direction_conformance(m, direction, width, [], scheme=scheme)["findings"]:
+            rule = f["key"].split("|")[1]
+            if rule not in STATE_DROP_RULES and not f["key"].startswith("direction|face|unused|"):
+                found.append(f)
+    return [f for f in found if f["check"] not in STATE_DROP_CHECKS]
+
+
+def _sizes(m: Dict) -> set:
+    return {float(k.rsplit("|", 2)[1]) for k in (m.get("fonts") or {})}
+
+
+def state_findings(name: str, base: Dict, m: Dict, width: int, direction: Optional[Dict] = None,
+                   scheme: Optional[str] = None) -> List[Dict]:
+    """What a state (an open menu, a hover, an error) adds to its page at the same width, keyed state|<name>|<key>.
+
+    Anything the page already shows is reported once, on the page. The type-size and button-style budgets count the
+    page and the state together, so a third button style inside a dialog is the page's third style."""
+    before = {f["key"] for f in _state_checks(base, width, direction, scheme)}
+    # Colour findings are capped by weight (the heaviest eight or ten), and a state re-weights them; a colour the page
+    # already renders is the page's, whatever its rank.
+    page_colours = ({g["fg"] for g in base.get("text", [])} | {x["colour"] for x in base.get("fills", [])}
+                    | {x["colour"] for x in base.get("borders", [])})
+    # The page's own controls may now sit under the open menu; only targets the state adds are its to answer for.
+    page_targets = {t["selector"] for t in base.get("targets", [])}
+    out: Dict[str, Dict] = {}
+    for f in _state_checks(m, width, direction, scheme):
+        if f["check"] == "target-size" and f["where"] in page_targets:
+            continue
+        colour = f["key"].rsplit("|", 1)[-1]
+        if f["key"].startswith(("direction|colour|#", "off-token|#")) and colour in page_colours:
+            continue
+        if f["check"] == "colour-vision" and set(f["key"].split("|")[1:3]) <= page_colours:
+            continue
+        if f["key"] not in before:
+            k = f"state|{name}|{f['key']}"
+            out.setdefault(k, dict(f, key=k, what=f"[{name}] {f['what']}"))
+    d = for_scheme(direction, scheme) if direction else {}
+    if d.get("type_sizes_max"):
+        mx, page_sizes = d["type_sizes_max"], _sizes(base)
+        added = sorted(_sizes(m) - page_sizes)
+        if added and len(page_sizes) + len(added) > mx:
+            out[f"state|{name}|type-scale"] = _finding(
+                "direction", "measured", width, f"[{name}] adds {', '.join(f'{x:g}px' for x in added)}: page and state use "
+                f"{len(page_sizes) + len(added)} type sizes; the direction allows {mx}", "fonts", key=f"state|{name}|type-scale")
+    if d.get("controls_max"):
+        mx = d["controls_max"]
+        page_styles = (base.get("anatomy") or {}).get("controls") or {}
+        styles = (m.get("anatomy") or {}).get("controls") or {}
+        added = {k: v for k, v in styles.items() if k not in page_styles}
+        if added and len(page_styles) + len(added) > mx:
+            out[f"state|{name}|controls"] = _finding(
+                "direction", "measured", width, f"[{name}] adds {len(added)} button style(s) ({describe_controls(added, 3)}): page and "
+                f"state use {len(page_styles) + len(added)}; the direction allows {mx}", "controls", key=f"state|{name}|controls")
+    return list(out.values())
+
+
 def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List] = None, console: Optional[List[str]] = None,
                    pseudo: Optional[Dict[int, Dict]] = None, captures: Optional[Dict[str, str]] = None,
                    direction: Optional[Dict] = None, references: Optional[Sequence[Tuple[str, Dict, int]]] = None,
-                   scheme: Optional[str] = None, setup: Optional[List[str]] = None) -> Dict:
-    """`scheme` is the colour scheme the page was captured in; `setup` says how (theme hooks, a signed-in state), never secrets."""
+                   scheme: Optional[str] = None, setup: Optional[List[str]] = None, states: Optional[Dict[str, Dict]] = None) -> Dict:
+    """`scheme` is the colour scheme the page was captured in; `setup` says how (theme hooks, a signed-in state), never secrets.
+    `states` maps a state name to {width, action, selector, and its measurement "m" or a "navigated" path}."""
     widths = sorted(viewports, reverse=True)
     widest = viewports[widths[0]]
     findings: List[Dict] = []
@@ -1220,6 +1287,17 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
                      if f["key"][len("pseudo-locale "):] not in base_keys]
     findings += document_findings(widest)
     findings += focus_findings(focus or [])
+    state_rows = []
+    for name, st in (states or {}).items():
+        row = {"name": name, "width": st["width"], "action": st["action"], "selector": st["selector"],
+               "navigated": st.get("navigated"), "measured": "m" in st and st["width"] in viewports, "new": []}
+        if row["measured"]:
+            new = state_findings(name, viewports[st["width"]], st["m"], st["width"], direction, scheme)
+            findings += new
+            row["new"] = [f["key"] for f in new]
+            # Visible text elements the state shows beyond the page: 0 means the measurement saw no change.
+            row["text_delta"] = st["m"].get("textElements", 0) - viewports[st["width"]].get("textElements", 0)
+        state_rows.append(row)
     tok, token_note = token_findings(widest, widths[0])
     findings += tok
     for line in (console or [])[:10]:
@@ -1252,6 +1330,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
                        "rows": benchmark(anatomy, [(label, s) for label, s, _ in references])} if references else None),
         "viewports": {str(w): viewports[w] for w in widths},
         "focus": focus or [],
+        "states": state_rows,
     }
 
 
@@ -1371,6 +1450,25 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
         steps = [s for s in ev["focus"] if s]
         lines += ["", "## Keyboard", "", f"Tab order (first {len(steps)}): "
                   + " → ".join(f"`{s['selector']}`{'' if s.get('changed') else ' (no indicator?)'}" for s in steps)]
+    if ev.get("states"):
+        by_key = {f["key"]: f for f in ev["findings"]}
+        lines += ["", "## States", "", "Each state is measured with the page's checks; only what it adds to the page at that width is listed "
+                  "(and appears in Findings under `state|<name>|…`). Overlays and first-viewport shares are not checked in a state.", ""]
+        for st in ev["states"]:
+            head = f"- **{_cell(st['name'])}** at {st['width']} ({st['action']} `{_cell(st['selector'])}`)"
+            if st.get("navigated"):
+                lines.append(f"{head}: the {st['action']} navigated to {_cell(st['navigated'])}, so it was not measured. "
+                             "Target a control that opens something in place, or capture that page on its own.")
+            elif not st.get("measured"):
+                lines.append(f"{head}: not measured (see the runtime findings).")
+            elif not st["new"]:
+                seen = st.get("text_delta")
+                lines.append(f"{head}: nothing new measured" + (f" ({seen:+d} visible text elements against the page)." if seen else
+                             ". The measurement saw no more text than the page: confirm in the capture that the state took effect."
+                             if seen == 0 and st["action"] == "click" else "."))
+            else:
+                lines.append(f"{head}: {len(st['new'])} new:")
+                lines += [f"  - {by_key[k]['confidence']}: {_cell(by_key[k]['what'])} (`{_cell(by_key[k]['where'])}`)" for k in st["new"] if k in by_key]
     if ev.get("questions"):
         lines += ["", "## Pattern questions", "", "Each names a patterns.md entry this page shows. Strike it if the brief chose it; otherwise it is a finding.", ""]
         lines += [f"- **{name}**: {_cell(detail)}. Did the brief choose this?" for name, detail in ev["questions"]]
@@ -1613,6 +1711,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
     init = ctx_opts.pop("init_script", None)  # theme hooks run before the page's own scripts
     script = MEASURE_JS.read_text(encoding="utf-8")
     viewports, pseudo, captures, console, focus = {}, {}, {}, [], []
+    states: Dict[str, Dict] = {}
     landed, status = "", None
     for w in widths:
         ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **ctx_opts)  # measure.js is injected
@@ -1680,13 +1779,22 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)
             _settle(page, min(args.settle, 600))
             page.mouse.move(0, 0)
+            here = page.url  # where the load landed (after any redirect): the state is of this page
             loc = page.locator(selector).first
+            st: Dict = {"width": w, "action": action, "selector": selector}
+            # A name used at two widths (390:menu and 1440:menu) keeps both, as menu-390 and menu-1440.
+            states[name if sum(n == name for _w, n, _a, _s in args.state) == 1 else f"{name}-{w}"] = st
             try:
                 getattr(loc, action)(timeout=5000)
                 page.wait_for_timeout(450)
                 sshot = out / f"{w}-{name}.png"
                 page.screenshot(path=str(sshot))
                 captures[f"{w} {name}"] = str(sshot)
+                if not _same_url(page.url, here):
+                    # Another page is not a state of this one. Path only: a query can carry a token.
+                    st["navigated"] = route_label(_bare(page.url).split("?")[0], url)
+                else:
+                    st["m"] = _measure(page, script)  # read-only: no scroll, blur or pointer move, so the state stays open
             except Exception as exc:  # noqa: BLE001
                 console.append(f"state {name} at {w}: could not {action} {selector} ({str(exc).splitlines()[0][:100]})")
         if args.pseudo_locale and w in (max(widths), min(widths)):
@@ -1717,7 +1825,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             seen.add(c)
             unique.append(c)
     return {"viewports": viewports, "pseudo": pseudo, "captures": captures, "console": unique, "focus": focus,
-            "landed": landed or url, "status": status}
+            "landed": landed or url, "status": status, "states": states}
 
 
 def theme_setup(args, scheme: Optional[str]) -> Tuple[Dict, List[str]]:
@@ -1783,7 +1891,8 @@ def cmd_capture(args) -> int:
         # Scheme, host and path only: a redirect's query or fragment can carry a token.
         setup = setup + [f"landed on {_bare(raw['landed']).split('?')[0]}"]
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=raw["console"], pseudo=raw["pseudo"],
-                        captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup)
+                        captures=raw["captures"], direction=direction, references=references, scheme=args.scheme, setup=setup,
+                        states=raw["states"])
     return _write_evidence(ev, out, args.compare)
 
 
@@ -2192,6 +2301,340 @@ def cmd_survey(args) -> int:
     return 0
 
 
+# ---- dossier: one offline record of a run ----------------------------------------------------------------------------
+
+def _pass_order(p: Path) -> Tuple[int, str]:
+    m = re.match(r"pass(\d+)(.*)$", p.name)
+    return (int(m.group(1)), m.group(2)) if m else (10 ** 6, p.name)
+
+
+def _read_json(path: Path, problems: List[str]):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        problems.append(f"{path.name} in {path.parent.name}: could not be read ({str(exc).splitlines()[0][:80]})")
+        return None
+
+
+def collect_run(review: Path) -> Dict:
+    """Everything a run left in review/, read from known paths only. Never globs arbitrary JSON, so a session file
+    (--storage-state) kept there by mistake cannot end up in the dossier."""
+    problems: List[str] = []
+    run: Dict = {"review": str(review), "problems": problems}
+    brief = review / "BRIEF.md"
+    run["brief"] = brief.read_text(encoding="utf-8") if brief.is_file() else None
+    state = review / "STATE.md"
+    run["state"] = state.read_text(encoding="utf-8") if state.is_file() else None
+    run["direction"], run["others"] = None, []
+    dj = review / "directions.json"
+    if dj.is_file():
+        data = _read_json(dj, problems)
+        if data is not None:
+            try:
+                run["direction"] = pick_direction(data)
+                run["others"] = [d.get("name", "?") for d in data if d is not run["direction"]] if isinstance(data, list) else []
+            except ValueError as exc:
+                problems.append(f"directions.json: {exc}")
+    # pass2 and its variants (pass2-dark, captured under another scheme) are one step of the loop: passes are diffed
+    # only against the pass before, and a variant is shown beside its pass.
+    run["passes"] = []
+    for d in sorted((p for p in review.glob("pass*") if p.is_dir()), key=_pass_order):
+        if not (d / "evidence.json").is_file() or not re.match(r"pass\d+", d.name):
+            continue
+        ev = _read_json(d / "evidence.json", problems)
+        if ev is None:
+            continue
+        number = _pass_order(d)[0]
+        if run["passes"] and run["passes"][-1]["number"] == number:
+            run["passes"][-1]["variants"].append({"name": d.name, "dir": d, "ev": ev})
+        else:
+            run["passes"].append({"name": d.name, "number": number, "dir": d, "ev": ev, "variants": []})
+    run["surveys"] = []
+    for d in sorted(p for p in review.glob("survey*") if p.is_dir()):
+        if (d / "survey.json").is_file():
+            sv = _read_json(d / "survey.json", problems)
+            if sv is not None:
+                run["surveys"].append({"name": d.name, "dir": d, "sv": sv})
+    run["references"] = []
+    for d in sorted(p for p in (review / "references").glob("*") if p.is_dir()) if (review / "references").is_dir() else []:
+        if (d / "evidence.json").is_file():
+            ev = _read_json(d / "evidence.json", problems)
+            if ev is not None:
+                run["references"].append({"name": d.name, "dir": d, "ev": ev})
+    run["sheets"] = sorted(review.glob("*.png"))
+    run["board"] = review / "directions" / "board.html" if (review / "directions" / "board.html").is_file() else None
+    return run
+
+
+def _rel(path, base: Path, folder: Optional[Path] = None) -> Optional[str]:
+    """A link from the dossier to a file of the run, or None when the file is gone. Evidence records capture paths as they
+    were given (often relative to wherever capture ran), so a path that does not resolve is looked for in `folder`."""
+    p = Path(path)
+    if not p.is_file() and folder is not None and (folder / p.name).is_file():
+        p = folder / p.name
+    if not p.is_file():
+        return None
+    return urllib.parse.quote(os.path.relpath(p.resolve(), base.resolve()).replace(os.sep, "/"))
+
+
+def _counts(ev: Dict) -> Tuple[int, int, Optional[int]]:
+    f = ev.get("findings", [])
+    measured = sum(x["confidence"] == "measured" for x in f)
+    off = sum(r["result"] == "off" for r in ev["direction"]["rows"]) if ev.get("direction") else None
+    return measured, len(f) - measured, off
+
+
+def _md_html(text: str) -> str:
+    """A small, escaped rendering of the brief: headings, lists and paragraphs; no raw HTML, no links."""
+    out: List[str] = []
+    para: List[str] = []
+    in_list = False
+
+    def flush():
+        nonlocal para
+        if para:
+            out.append(f"<p>{html.escape(' '.join(para))}</p>")
+            para = []
+    for line in text.splitlines():
+        s = line.strip()
+        heading = re.match(r"^(#{1,4})\s+(.*)", s)
+        item = re.match(r"^[-*]\s+(.*)", s)
+        if not s or heading or not item:
+            if in_list and not item:
+                out.append("</ul>")
+                in_list = False
+        if not s:
+            flush()
+        elif heading:
+            flush()
+            level = min(len(heading.group(1)) + 2, 6)
+            out.append(f"<h{level}>{html.escape(heading.group(2))}</h{level}>")
+        elif item:
+            flush()
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{html.escape(item.group(1))}</li>")
+        else:
+            para.append(s)
+    flush()
+    if in_list:
+        out.append("</ul>")
+    return "\n".join(out)
+
+
+DOSSIER_CSS = """
+:root { color-scheme: light; --ink: #1c1d1f; --muted: #5d6066; --rule: #d9d6cf; --ground: #fbfaf7; --off: #a3361a; --ok: #2f6b3b; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 40px 28px 80px; }
+h1 { font-size: 28px; margin: 0 0 4px; } h2 { font-size: 19px; margin: 40px 0 12px; padding-top: 16px; border-top: 1px solid var(--rule); }
+h3, h4, h5, h6 { font-size: 15px; margin: 18px 0 6px; }
+.meta, .note { color: var(--muted); } .note { font-size: 13px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; margin: 8px 0; }
+th, td { text-align: left; vertical-align: top; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule); }
+th { font-weight: 600; color: var(--muted); }
+code { font: 12.5px ui-monospace, Menlo, monospace; overflow-wrap: break-word; }
+.off { color: var(--off); font-weight: 600; } .ok { color: var(--ok); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 20px 0; }
+.card { border: 1px solid var(--rule); padding: 12px 14px; background: #fff; }
+.card b { display: block; font-size: 24px; }
+.swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--rule); vertical-align: -2px; margin-right: 4px; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.shots figure { margin: 0; } .shots img { width: 100%; height: 220px; object-fit: cover; object-position: top; border: 1px solid var(--rule); background: #fff; }
+.shots figcaption { font-size: 12.5px; color: var(--muted); }
+pre { white-space: pre-wrap; font: 12.5px ui-monospace, Menlo, monospace; background: #fff; border: 1px solid var(--rule); padding: 10px; }
+.brief { background: #fff; border: 1px solid var(--rule); padding: 4px 18px; }
+"""
+
+
+def render_dossier(run: Dict, out: Path) -> str:
+    e = html.escape
+    base = out.parent
+    passes, last = run["passes"], (run["passes"][-1] if run["passes"] else None)
+    target = last["ev"].get("target", "") if last else ""
+    parts: List[str] = [
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">",
+        # Offline and inert: no scripts, no remote anything; images only from the run's own folder.
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file: data:\">",
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        f"<title>Atelier run: {e(target or run['review'])}</title><style>{DOSSIER_CSS}</style></head><body><main>",
+        f"<h1>Atelier run{': ' + e(run['direction'].get('name', '')) if run['direction'] and run['direction'].get('name') else ''}</h1>",
+        f"<p class=\"meta\">{e(target) if target else 'No captured pass.'}"
+        + (f" &middot; {e(passes[0]['ev'].get('captured_at', ''))} to {e(last['ev'].get('captured_at', ''))}" if last else "")
+        + f" &middot; written {e(_dt.datetime.now().replace(microsecond=0).isoformat())} from <code>{e(run['review'])}</code></p>",
+    ]
+    missing = []
+    if not run["brief"]:
+        missing.append("no BRIEF.md: the direction's reasoning is not recorded")
+    if not run["direction"]:
+        missing.append("no picked direction in directions.json: nothing was checked against a contract")
+    if not run["references"]:
+        missing.append("no reference captures in references/")
+    if len(passes) < 2:
+        missing.append(f"{len(passes)} captured pass(es): the critique loop needs a baseline and at least two passes")
+    if last and not last["ev"].get("direction"):
+        missing.append(f"{last['name']} was not captured with --direction")
+    missing += run["problems"]
+
+    if last:
+        m, u, off = _counts(last["ev"])
+        cards = [("passes", len(passes)), (f"measured open in {last['name']}", m), ("uncertain to confirm", u)]
+        if off is not None:
+            cards.append(("direction findings open", sum(f["check"] == "direction" for f in last["ev"].get("findings", []))))
+        if run["surveys"]:
+            sv = run["surveys"][-1]["sv"]
+            cards.append((f"findings across routes ({run['surveys'][-1]['name']})", len(sv.get("findings", []))))
+        parts.append("<div class=\"cards\">" + "".join(f"<div class=\"card\"><b>{v}</b>{e(k)}</div>" for k, v in cards) + "</div>")
+    if missing:
+        parts.append("<h2>Not in this run</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in missing) + "</ul>")
+
+    d = run["direction"]
+    if d:
+        parts.append(f"<h2>Direction: {e(d.get('name', ''))}</h2>")
+        if d.get("concept"):
+            parts.append(f"<p>{e(d['concept'])}</p>")
+        rows = []
+        faces = ", ".join(f"{k} {d[k]}" for k in ("display", "body", "mono") if d.get(k))
+        if faces:
+            rows.append(("Faces", e(faces)))
+        sw = [(k, d[k]) for k in DIRECTION_ROLES if d.get(k)] + [(k, v) for k, v in (d.get("colours") or {}).items()]
+        if sw:
+            rows.append(("Colours", " ".join(f"<span class=\"swatch\" style=\"background:{e(v)}\"></span>{e(k)} <code>{e(v)}</code>"
+                                             if _is_hex(v) else f"{e(k)} <code>{e(v)}</code>" for k, v in sw)))
+        for k, label in (("accent_budget", "Accent budget"), ("type_sizes_max", "Type sizes, at most"), ("controls_max", "Button styles, at most"),
+                         ("spacing_base", "Spacing base"), ("radii", "Corner radii"), ("shadows", "Shadows"), ("motion", "Motion"),
+                         ("avoid", "Avoids"), ("embrace", "Embraces")):
+            if d.get(k) not in (None, [], ""):
+                v = d[k]
+                rows.append((label, e(", ".join(map(str, v)) if isinstance(v, list) else (f"{v * 100:g}% of the first viewport" if k == "accent_budget" else str(v)))))
+        for scheme, over in (d.get("schemes") or {}).items():
+            rows.append((f"{scheme.capitalize()} scheme", " ".join(f"<span class=\"swatch\" style=\"background:{e(v)}\"></span>{e(k)} <code>{e(v)}</code>"
+                                                                  for k, v in over.items() if _is_hex(v))))
+        parts.append("<table>" + "".join(f"<tr><th>{e(k)}</th><td>{v}</td></tr>" for k, v in rows) + "</table>")
+        if run["others"]:
+            parts.append(f"<p class=\"note\">Also considered: {e(', '.join(run['others']))}.</p>")
+        if run["board"]:
+            link = _rel(run["board"], base)
+            parts.append(f"<p class=\"note\"><a href=\"{link}\">The direction board</a></p>")
+    if run["brief"]:
+        parts.append(f"<h2>Brief</h2><div class=\"brief\">{_md_html(run['brief'])}</div>")
+
+    if passes:
+        parts.append("<h2>Passes</h2><table><tr><th>Pass</th><th>Captured</th><th>Measured</th><th>Uncertain</th><th>Direction off</th>"
+                     "<th>Since the pass before</th><th>Evidence</th></tr>")
+        prev = None
+        for p in passes:
+            m, u, off = _counts(p["ev"])
+            change = ""
+            if prev is not None:
+                df = diff_evidence(prev["ev"], p["ev"])
+                change = f"{len(df['resolved'])} resolved, {len(df['new'])} new, {len(df['persisting'])} persisting"
+            link = _rel(p["dir"] / "evidence.md", base)
+            ev_cell = '<a href="' + link + '">evidence.md</a>' if link else "missing"
+            parts.append(f"<tr><td>{e(p['name'])}</td><td>{e(p['ev'].get('captured_at', ''))}</td><td>{m}</td><td>{u}</td>"
+                         f"<td>{'-' if off is None else off}</td><td>{e(change) or '-'}</td><td>{ev_cell}</td></tr>")
+            for v in p["variants"]:
+                vm, vu, voff = _counts(v["ev"])
+                vlink = _rel(v["dir"] / "evidence.md", base)
+                vcell = '<a href="' + vlink + '">evidence.md</a>' if vlink else "missing"
+                scheme = f", {v['ev']['scheme']} scheme" if v["ev"].get("scheme") else ""
+                parts.append(f"<tr><td>&nbsp;&nbsp;{e(v['name'])}</td><td>{e(v['ev'].get('captured_at', ''))}</td><td>{vm}</td><td>{vu}</td>"
+                             f"<td>{'-' if voff is None else voff}</td><td>variant of {e(p['name'])}{e(scheme)}</td><td>{vcell}</td></tr>")
+            prev = p
+        parts.append("</table>")
+        if len(passes) >= 2:
+            df = diff_evidence(passes[0]["ev"], last["ev"])
+            if df["resolved"]:
+                parts.append(f"<h3>Resolved since {e(passes[0]['name'])} ({len(df['resolved'])})</h3><ul>"
+                             + "".join(f"<li>{e(f['check'])}: {e(f['what'])}</li>" for f in df["resolved"][:40]) + "</ul>")
+        open_m = [f for f in last["ev"].get("findings", []) if f["confidence"] == "measured"]
+        open_u = [f for f in last["ev"].get("findings", []) if f["confidence"] != "measured"]
+        parts.append(f"<h2>Still open in {e(last['name'])}</h2>")
+        if open_m:
+            parts.append("<p class=\"note\">Measured findings are facts: each is fixed, or the report says why it stays.</p>"
+                         "<table><tr><th>Check</th><th>Finding</th><th>Where</th></tr>"
+                         + "".join(f"<tr><td>{e(f['check'])}</td><td>{e(f['what'])}</td><td><code>{e(f.get('where', ''))}</code></td></tr>"
+                                   for f in open_m) + "</table>")
+        else:
+            parts.append("<p class=\"ok\">No measured finding is open.</p>")
+        for v in last["variants"]:
+            vm = [f for f in v["ev"].get("findings", []) if f["confidence"] == "measured"]
+            parts.append(f"<h3>Also open in {e(v['name'])}</h3>" + ("<table><tr><th>Check</th><th>Finding</th><th>Where</th></tr>"
+                         + "".join(f"<tr><td>{e(f['check'])}</td><td>{e(f['what'])}</td><td><code>{e(f.get('where', ''))}</code></td></tr>" for f in vm)
+                         + "</table>" if vm else "<p class=\"ok\">No measured finding is open.</p>"))
+        if open_u:
+            parts.append(f"<p class=\"note\">{len(open_u)} uncertain finding(s), to confirm in the captures: "
+                         + e("; ".join(f"{f['check']}: {f['what']}" for f in open_u[:12])) + ("…" if len(open_u) > 12 else "") + "</p>")
+        first_dc = next((p for p in passes if p["ev"].get("direction")), None)
+        if last["ev"].get("direction"):
+            before = {r["aspect"]: r for r in (first_dc["ev"]["direction"]["rows"] if first_dc and first_dc is not last else [])}
+            parts.append(f"<h2>Direction conformance</h2><table><tr><th>Aspect</th><th>Declared</th>"
+                         + (f"<th>{e(first_dc['name'])}</th>" if before else "") + f"<th>{e(last['name'])}</th></tr>")
+            for r in last["ev"]["direction"]["rows"]:
+                b = before.get(r["aspect"])
+                cell = lambda row: f"<td class=\"{'off' if row['result'] == 'off' else 'ok' if row['result'] == 'ok' else ''}\">{e(row['rendered'])} ({e(row['result'])})</td>"
+                parts.append(f"<tr><td>{e(r['aspect'])}</td><td>{e(r['declared'])}</td>" + ((cell(b) if b else "<td>-</td>") if before else "") + cell(r) + "</tr>")
+            parts.append("</table>")
+        if last["ev"].get("states"):
+            parts.append(f"<h2>States in {e(last['name'])}</h2><ul>")
+            for st in last["ev"]["states"]:
+                what = (f"navigated to {st['navigated']}; not measured" if st.get("navigated") else
+                        "not measured" if not st.get("measured") else f"{len(st['new'])} new finding(s)" if st["new"] else "nothing new measured")
+                parts.append(f"<li><b>{e(st['name'])}</b> at {st['width']} ({e(st['action'])} <code>{e(st['selector'])}</code>): {e(what)}</li>")
+            parts.append("</ul>")
+
+    for s in run["surveys"]:
+        sv = s["sv"]
+        parts.append(f"<h2>Survey: {e(s['name'])}</h2><p class=\"meta\">{len(sv.get('routes', []))} route capture(s), "
+                     f"{e(sv.get('captured_at', ''))}{' &middot; ' + e('; '.join(sv['setup'])) if sv.get('setup') else ''}</p>")
+        if sv.get("findings"):
+            parts.append("<ul>" + "".join(f"<li>{e(f['what'])}</li>" for f in sv["findings"]) + "</ul>")
+        else:
+            parts.append("<p class=\"ok\">No finding across routes.</p>")
+        link = _rel(s["dir"] / "survey.md", base)
+        if link:
+            parts.append(f"<p class=\"note\"><a href=\"{link}\">survey.md</a></p>")
+
+    if run["references"]:
+        parts.append("<h2>References</h2><div class=\"shots\">")
+        for r in run["references"]:
+            shot = next((v for k, v in (r["ev"].get("captures") or {}).items() if "full page" in k), None)
+            link = _rel(shot, base, r["dir"]) if shot else None
+            parts.append("<figure>" + (f"<a href=\"{link}\"><img src=\"{link}\" alt=\"\" loading=\"lazy\"></a>" if link else "<p>capture missing</p>")
+                         + f"<figcaption>{e(r['name'])}: {e(r['ev'].get('target', ''))}</figcaption></figure>")
+        parts.append("</div>")
+
+    if last:
+        parts.append(f"<h2>Captures of {e(last['name'])}</h2><div class=\"shots\">")
+        for k, v in (last["ev"].get("captures") or {}).items():
+            link = _rel(v, base, last["dir"])
+            parts.append("<figure>" + (f"<a href=\"{link}\"><img src=\"{link}\" alt=\"\" loading=\"lazy\"></a>" if link else "<p>capture missing</p>")
+                         + f"<figcaption>{e(k)}</figcaption></figure>")
+        for sheet in run["sheets"]:
+            link = _rel(sheet, base)
+            parts.append(f"<figure><a href=\"{link}\"><img src=\"{link}\" alt=\"\" loading=\"lazy\"></a><figcaption>sheet: {e(sheet.name)}</figcaption></figure>")
+        parts.append("</div>")
+    if run["state"]:
+        parts.append(f"<h2>Run state</h2><pre>{e(run['state'])}</pre>")
+    parts.append("<p class=\"note\">Written by atelier.py dossier. Measured numbers come from each pass's evidence.json; nothing here is a score.</p>")
+    parts.append("</main></body></html>")
+    return "\n".join(parts) + "\n"
+
+
+def cmd_dossier(args) -> int:
+    review = Path(args.review)
+    if not review.is_dir():
+        sys.exit(f"dossier: no such folder: {review}")
+    out = Path(args.out) if args.out else review / "dossier.html"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    run = collect_run(review)
+    out.write_text(render_dossier(run, out), encoding="utf-8")
+    print(f"{out}: {len(run['passes'])} pass(es), {len(run['surveys'])} survey(s), {len(run['references'])} reference(s)"
+          + (f", {len(run['problems'])} file(s) unreadable" if run["problems"] else "") + ".")
+    return 0
+
+
 def cmd_report(args) -> int:
     direction, references = _context_inputs(args)
     viewports: Dict[int, Dict] = {}
@@ -2435,6 +2878,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sv.add_argument("--timeout", type=int, default=45, help="page load timeout per route, seconds")
     sv.add_argument("--direction", help="directions.json (the entry marked \"picked\": true): check each route and the product budgets")
     sv.set_defaults(func=cmd_survey)
+
+    ds = sub.add_parser("dossier", help="one offline HTML record of a run: direction, passes, what was fixed and what is open")
+    ds.add_argument("review", nargs="?", default="review", help="the run's folder (default: review)")
+    ds.add_argument("--out", help="the HTML file to write (default: <review>/dossier.html)")
+    ds.set_defaults(func=cmd_dossier)
 
     for p in (c, sv):
         p.add_argument("--dark-class", action="append", metavar="CLASS", help="under the dark scheme, add this class to <html> before the page's scripts run")
