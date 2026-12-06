@@ -111,7 +111,8 @@ class Steps(unittest.TestCase):
         self.assertEqual(at.describe_step({"verb": "press", "press": "Escape", "on": "#dialog"}), "press Escape on #dialog")
         self.assertEqual(at.describe_step({"verb": "wait", "wait": "[role=alert]"}), "wait for [role=alert]")
         self.assertEqual(at.state_spec((390, "menu", "click", "button[aria-controls=nav]")),
-                         {"name": "menu", "width": 390, "steps": [{"verb": "click", "click": "button[aria-controls=nav]"}]})
+                         {"name": "menu", "width": 390, "steps": [{"verb": "click", "click": "button[aria-controls=nav]"}],
+                          "network": [], "offline": False})
 
     def test_a_failed_step_names_itself_and_hides_the_value(self):
         class Loc:

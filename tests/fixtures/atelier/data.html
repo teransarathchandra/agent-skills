@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Harbour: moorings</title>
+<link rel="stylesheet" href="data.css"></head>
+<body>
+<main>
+  <h1>Moorings tonight</h1>
+  <div id="list" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>
+  <div id="offline" class="offline-note" hidden>You are offline. Bookings will send when you reconnect.</div>
+  <button class="btn" id="refresh" type="button">Refresh</button>
+</main>
+<script>
+  var list = document.getElementById("list");
+  function show(html) { list.innerHTML = html; list.removeAttribute("aria-busy"); }
+  function load(fresh) {
+    fetch("/api/moorings.json" + (fresh ? "?fresh=1" : "")).then(function (r) {
+      if (!r.ok) {
+        show('<div class="banner" role="alert">The harbour office could not list moorings. Try again shortly.</div>');
+        // An app that throws when its API fails: a defect the error state should surface.
+        setTimeout(function () { throw new Error("moorings answered " + r.status); }, 0);
+        return null;
+      }
+      return r.json();
+    }).then(function (rows) {
+      if (!rows) return;
+      show(rows.length ? "<ul>" + rows.map(function (x) { return "<li>" + x.berth + ": " + x.boat + "</li>"; }).join("") + "</ul>"
+                       : '<p class="empty">No moorings are booked tonight.</p>');
+    }).catch(function () {
+      show('<div class="banner" role="alert">No connection to the harbour office.</div>');
+    });
+  }
+  // With ?worker, an offline-first app: once its service worker controls the page, the worker answers the API.
+  // Registration is not waited on, as in most apps; without a worker the page fetches from the network.
+  if (location.search.indexOf("worker") >= 0) {
+    var loaded = false;
+    var once = function () { if (!loaded) { loaded = true; load(); } };
+    if (navigator.serviceWorker) {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+      if (navigator.serviceWorker.controller) once();
+      else navigator.serviceWorker.addEventListener("controllerchange", once);
+    }
+    setTimeout(once, 1200);
+  } else {
+    setTimeout(load, 150);  // after hydration, as apps do
+  }
+  // A refresh that starts its request a second later: a state must wait for the request, not only for its steps.
+  document.getElementById("refresh").addEventListener("click", function () {
+    setTimeout(function () { show('<div class="skeleton"></div><div class="skeleton"></div>'); list.setAttribute("aria-busy", "true"); load(true); }, 1000);
+  });
+  window.addEventListener("offline", function () { document.getElementById("offline").hidden = false; });
+</script>
+</body>
+</html>
