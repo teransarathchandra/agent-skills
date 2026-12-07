@@ -339,6 +339,29 @@ Spec: [2026-12-07-atelier-user-adaptations.md](../superpowers/specs/2026-12-07-a
 - Windows contrast themes other than Chromium's emulated light and dark palettes.
 - A real reader's assistive extension, beyond its WCAG test values.
 
+## 0.12.0: the directions on the product itself, and the order a page is read in
+
+Spec: [2026-12-08-atelier-tryon-and-order.md](../superpowers/specs/2026-12-08-atelier-tryon-and-order.md). Tests: [tests/test_atelier_tryon.py](../../tests/test_atelier_tryon.py), [tests/test_atelier_order.py](../../tests/test_atelier_order.py).
+
+Two test directions on every site: "Night shift" (dark ground, Fraunces and IBM Plex Sans, amber accent, square corners, no shadows) and "Paper ledger" (warm paper, Georgia and Verdana, rust accent).
+
+| Test | Result |
+|---|---|
+| Try-on fixture | Every planted element reads back as the direction says: roles, a hairline mix, a heading darker than the ink (brighter than the ink on black), a gradient, a `::before`, an open shadow root, a pill and a 12px corner (both 4px), a box shadow removed, headings and text split from one family into Georgia and Verdana, an icon-font family kept, a green status label kept with its white text. Verdana cuts a 250px label Arial fits in, at 390 |
+| Mutation testing | Each of 11 try-on rules and 10 order and primary-action rules removed in turn; a test failed for each. Three survived at first (absolutely positioned children, aria-hidden rows, and the reorder precondition) until the fixture got positioned children that really cross, a nudged child, and one aria-hidden check instead of two |
+| GOV.UK, try-on at 1440 and 390 | Roles: white, #0b0c0c, link blue. 99% of text and all filled area repainted; no new contrast failures in either direction after the kept-pair rule (before it, the green "Start now" label went dark on green at 3.35:1). 26 s for two directions at two widths |
+| Stripe, try-on at 1440 | Its ink is a tinted slate (chroma 0.045); before the tinted ladder its navy headings stayed navy on Night shift's dark ground at 1.03:1 (5 new failures, then 1). The one left is real: the nav turns light over the hero's white picture, which no palette touches, and the board says 76% of the first view is that picture. 40 s for two directions |
+| react.dev, try-on at 1440 and 390 | 93% of text repainted. Night shift: 4 new failures, all the code samples' light-theme syntax colours (no role, kept) on a code block that moved with the ground, the property blue at 2.85:1. Paper ledger: 2, the keyword red at 4.05:1 on warm paper. A direction needs a dark code theme before it is picked, found before any build. 36 s |
+| Order on the real sites, 1440 and 390 | GOV.UK, Stripe and react.dev: nothing. MDN: first two `focus-order` findings, both wrong: a two-column footer read in rows (led to the XY-cut) and a news card whose date moved but whose links did not (led to judging Tab by the focusable children only). Now one `reading-order` question: the date is seen 2nd and read 3rd |
+| Squint view | GOV.UK at 1440: the cookie banner's green buttons have as much mass as the hero, which the blurred capture shows and no measurement names |
+
+### Not tested (0.12.0)
+
+- Try-on on signed-in apps and under `--scheme dark` beyond the unit tests; on pages with frames or closed shadow roots, whose colours are left (and not counted).
+- Whether a person picks better from the try-on board than from the specimen board: no study.
+- Right-to-left pages in the reading-order check (the XY-cut reads columns right to left; covered by code, not a fixture).
+- The squint view's blur radius (8px) against designers' own squinting.
+
 ## Known minor gaps
 
 - A DESIGN.md that forbids edits should have a documented side-file behaviour. The skill already did this in testing, but it is not written down.

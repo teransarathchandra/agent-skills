@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- `atelier` 0.12.0, the directions on the product itself, and the order a page is read in. Design and research: `docs/superpowers/specs/2026-12-08-atelier-tryon-and-order.md`; tests: `tests/test_atelier_tryon.py`, `tests/test_atelier_order.py`; validation: `docs/atelier/VALIDATION.md`.
+  - `atelier.py tryon` paints every proposed direction onto a live page of the product before anything is built: colours by role (a role, a mix of two roles, or a step on the grey ladder; colours no role owns stay, with the text on them), faces by family, corners and shadows. It writes a board of the real page in each direction (`review/tryon/index.html`) with what each would break there: contrast failures new to the direction, text a new face cuts off (`tryon-fit`), faces that fall back, and how much of the first view is imagery no palette touches. A simulation for choosing: it writes `tryon.json`, never `evidence.json`. The run dossier links it. New reference: `references/tryon.md`.
+  - `focus-order` and `reading-order`: flex and grid layouts that show content in a different order than keyboard and screen-reader users meet it (WCAG 2.4.3, 1.3.2), with the order seen read by XY-cut so column layouts are not flagged. `focus-order` is measured and cannot be accepted; `reading-order` is uncertain.
+  - `capture --primary SELECTOR`: the primary action the composition chose, at every width: missing or hidden, below the first view, covered, or styled like the controls around it.
+  - A squint view per width (`<width>-squint.png`, the first view blurred) for the reviewer to judge hierarchy against the Compose step's intended order; `--no-squint` skips it.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
