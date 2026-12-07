@@ -7,7 +7,7 @@ argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.9.0"
+  version: "0.10.0"
 ---
 
 # Atelier
@@ -26,7 +26,7 @@ The goal is not "premium". It is an interface that could only belong to this pro
 
 ### 1. Inspect
 
-Read before proposing anything: the request, README, routes, components, styles, tokens, Tailwind or theme config, fonts, assets, and any `PRODUCT.md`, `DESIGN.md`, brand guide or screenshots. If the app runs, run it and look. When refining an existing product with several routes, survey a handful of them first (`atelier.py survey`, [references/survey.md](references/survey.md)) to see the language the product actually has. Load [references/product.md](references/product.md) to establish what the product is, who uses it, the surface type, and what must be preserved.
+Read before proposing anything: the request, README, routes, components, styles, tokens, Tailwind or theme config, fonts, assets, and any `PRODUCT.md`, `DESIGN.md`, brand guide or screenshots. If the app runs, run it and look. When refining an existing product with several routes, survey a handful of them first (`atelier.py survey`, [references/survey.md](references/survey.md)) to see the language the product actually has, then run `atelier.py infer` on the survey: it writes the contract the product already keeps, the outliers it left out, and what that contract flags today ([references/contract.md](references/contract.md#inferring-the-contract-a-product-keeps)). Load [references/product.md](references/product.md) to establish what the product is, who uses it, the surface type, and what must be preserved.
 
 Ask the user only what would materially change the design and cannot be found (when unattended, assume instead; see below). State everything else as an assumption they can correct.
 
@@ -42,7 +42,7 @@ Write the directions to `review/directions.json` with each one's measurable stan
 
 - **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), rendered as a direction board with contrast pre-checks (evidence.md), recommend one, and wait for their pick.
 - **Unattended:** see [Unattended runs](#unattended-runs).
-- **Refining an established product:** follow product.md's brand rules; the brief articulates the existing identity.
+- **Refining an established product:** follow product.md's brand rules; the brief articulates the existing identity. Start the contract from `infer`'s measured one, never adopt it unreviewed: decide each outlier, rename the colour roles, and add the avoid and embrace lists.
 - **Refining with a person present:** the three directions keep the existing concept and brand and differ only in how they execute it (emphasis, layout, density). Never offer a replacement identity unless a redesign was requested.
 
 Write the brief to `review/BRIEF.md`. If the user keeps the cross-project ledger, check the chosen palette and faces against it (evidence.md); a close match must be justified by the product's world or changed.

@@ -11,6 +11,7 @@ Python 3.9+, standard library only. Playwright is needed only for commands that 
     python scripts/atelier.py capture <url> --out review/pass2 --direction review/directions.json --references review/references/*/evidence.json
     python scripts/atelier.py survey <url> --out review/survey --routes /pricing /docs [--discover] [--direction review/directions.json]
     python scripts/atelier.py capture <url> --out review/pass2-dark --scheme dark [--dark-class dark] [--storage-state auth.json]
+    python scripts/atelier.py infer review/survey --out review/inferred   # the contract the product already keeps
     python scripts/atelier.py dossier review   # writes review/dossier.html
     python scripts/atelier.py contrast "#141714" "#ff7a29" ["#6b726b" "#ffffff" ...]
     python scripts/atelier.py vision ok=#30a46c danger=#e5484d [...]
@@ -3566,6 +3567,492 @@ def cmd_survey(args) -> int:
     return 0
 
 
+# ---- infer: the contract a product already keeps ---------------------------------------------------------------------
+
+# A value is part of the system when the product repeats it: on two or more routes, or more than once on one route
+# (two elements, or a real share of its text or paint). What a single element uses once is an outlier: drift to fix,
+# or a one-off that earns its place, and a person decides which. The largest size on a route is its display size, a
+# deliberate one-off, so it is kept.
+INFER_COLOUR_SHARE = 0.01  # of a route's painted weight (text, fills and borders, weighted as the palette check weighs them)
+INFER_TEXT_SHARE = 0.01  # of a route's characters, at one width
+INFER_FACE_SHARE = 0.02  # of a route's characters
+INFER_SPACING_BASES = (8, 6, 4)
+MONO_FACE = re.compile(r"mono|code|courier|consolas|menlo|monaco", re.I)
+
+
+def infer_pages(paths: Sequence[str]) -> List[Dict]:
+    """[{"route", "scheme", "vps": {width: measurement}}] from evidence.json files, capture folders or survey folders."""
+    pages, seen, errs = [], set(), []
+
+    def add(ev_path: Path, route: str) -> None:
+        key = ev_path.resolve()
+        if key in seen:
+            return
+        seen.add(key)
+        try:
+            ev = json.loads(ev_path.read_text(encoding="utf-8"))
+            vps = {int(w): m for w, m in ev["viewports"].items()}
+            if not vps or not all(isinstance(m, dict) and "viewport" in m for m in vps.values()):
+                raise ValueError
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            errs.append(f"{ev_path}: not an evidence.json written by capture, survey or report")
+            return
+        pages.append({"route": route, "scheme": ev.get("scheme") or "", "vps": vps})
+
+    for raw in paths:
+        p = Path(raw)
+        if p.is_file():
+            add(p, p.parent.name or p.stem)
+        elif (p / "survey.json").is_file():
+            try:
+                rows = json.loads((p / "survey.json").read_text(encoding="utf-8"))["routes"]
+            except (OSError, ValueError, KeyError, TypeError):
+                errs.append(f"{p / 'survey.json'}: not a survey.json written by survey")
+                continue
+            for r in rows:
+                folder = r.get("folder") if isinstance(r, dict) else None
+                # A survey's folders are its own; anything that would leave the survey folder is not read.
+                if folder and ".." not in Path(folder).parts and not Path(folder).is_absolute() and (p / folder / "evidence.json").is_file():
+                    add(p / folder / "evidence.json", str(r.get("route") or folder))
+        elif (p / "evidence.json").is_file():
+            add(p / "evidence.json", p.name)
+        else:
+            errs.append(f"{raw}: pass evidence.json files, capture folders or a survey folder")
+    if errs:
+        raise ValueError("\n  ".join(errs))
+    if not pages:
+        raise ValueError("no evidence to infer from")
+    return pages
+
+
+def _widest(pg: Dict) -> Dict:
+    return pg["vps"][max(pg["vps"])]
+
+
+def _num(v: float):
+    return int(v) if float(v).is_integer() else v
+
+
+def _pct(share: float) -> str:
+    return f"{share * 100:.1f}%" if share >= 0.001 else "under 0.1%"
+
+
+def _kept(routes: set, repeats: bool) -> bool:
+    return len(routes) >= 2 or repeats
+
+
+def _consensus(values: Iterable) -> Optional[str]:
+    counts: Dict[str, int] = {}
+    for v in values:
+        if v:
+            counts[v] = counts.get(v, 0) + 1
+    return max(counts, key=lambda k: (counts[k], k)) if counts else None
+
+
+def infer_colours(group: Sequence[Dict], outliers: List[Dict], scheme: str) -> Tuple[Dict, Dict[str, str], Dict[str, str]]:
+    """Role colours and extra colours for one scheme's routes. Returns (fields for the direction,
+    {role: hex} for the tokens export, {role: basis})."""
+    weight: Dict[str, float] = {}
+    kinds: Dict[str, Dict[str, float]] = {}
+    grounds: Dict[str, Dict[str, float]] = {}  # text colour -> the colours it is set on, by characters
+    routes: Dict[str, set] = {}
+    for pg in group:
+        used: Dict[str, float] = {}
+        for m in pg["vps"].values():
+            for kind, items, colour, w in (("text", m.get("text", []), "fg", lambda g: g["chars"] * 40),
+                                           ("fill", [f for f in m.get("fills", []) if f["area"] >= 16], "colour", lambda f: f["area"]),
+                                           ("border", m.get("borders", []), "colour", lambda b: b["length"])):
+                for it in items:
+                    c = rgb_to_hex(hex_to_rgb(it[colour]))
+                    used[c] = used.get(c, 0.0) + w(it)
+                    kinds.setdefault(c, {}).setdefault(kind, 0.0)
+                    kinds[c][kind] += w(it)
+                    if kind == "text":
+                        bg = rgb_to_hex(hex_to_rgb(it["bg"])) if _is_hex(it.get("bg")) else ""
+                        grounds.setdefault(c, {}).setdefault(bg, 0.0)
+                        grounds[c][bg] += it["chars"]
+        total = sum(used.values()) or 1.0
+        for c, w in used.items():
+            weight[c] = weight.get(c, 0.0) + w / total / len(group)  # every route counts the same, whatever its length
+            routes.setdefault(c, set()).add(pg["route"])
+    fps = [fingerprint(_widest(pg)) for pg in group]
+    ground = rgb_to_hex(hex_to_rgb(_consensus(rgb_to_hex(hex_to_rgb(fp["ground"])) for fp in fps) or "#ffffff"))
+    ink = _consensus(fp["ink"] for fp in fps) or "#000000"
+    accent = _consensus(fp["accent"] for fp in fps)
+    out: Dict = {"ground": ground, "ink": ink}
+    hexes = {"ground": ground, "ink": ink}
+    basis = {"ground": "the page ground on most routes", "ink": "the commonest text colour on most routes"}
+    if accent:
+        out["accent"] = hexes["accent"] = accent
+        basis["accent"] = "the heaviest chromatic colour on most routes"
+    palette = list(hexes.values())
+    # Custom properties on :root on every route, so a declared token resolves wherever the contract is checked.
+    shared_tokens: Optional[Dict[str, Sequence[int]]] = None
+    for pg in group:
+        t = {k: v for k, v in ((_widest(pg).get("tokens") or {}).get("colours") or {}).items() if len(v) < 4 or float(v[3]) >= 1}
+        shared_tokens = t if shared_tokens is None else {k: v for k, v in shared_tokens.items() if k in t and list(t[k]) == list(v)}
+    extra: Dict[str, str] = {}
+    counter: Dict[str, int] = {}
+    for c in sorted(cluster_colours(weight.items()), key=lambda c: (-len(set().union(*(routes[x] for x in c["members"]))), -c["share"])):
+        colour = c["colour"]
+        if in_palette(colour, palette):
+            continue  # a declared colour or a mix of two: tints and hairlines need no entry
+        seen = set().union(*(routes[x] for x in c["members"]))
+        share = sum(weight[x] for x in c["members"])
+        if not _kept(seen, share >= INFER_COLOUR_SHARE):
+            outliers.append({"aspect": "colour", "value": colour, "routes": sorted(seen), "scheme": scheme,
+                             "why": f"{_pct(share)} of the paint on one route"})
+            continue
+        kind = max(kinds[colour], key=kinds[colour].get)
+        on = max(grounds.get(colour) or {"": 0}, key=lambda b: (grounds.get(colour) or {"": 0})[b])
+        if kind == "text" and accent and "on_accent" not in out and on and delta_e(hex_to_rgb(on), hex_to_rgb(accent)) <= 0.03:
+            out["on_accent"] = hexes["on_accent"] = colour
+            basis["on_accent"] = f"text set on the accent on {len(seen)} route(s)"
+        elif kind == "text" and "muted" not in out and oklch(hex_to_rgb(colour))[1] < 0.06                 and contrast_ratio(hex_to_rgb(colour), hex_to_rgb(ground)) >= 3:  # secondary text on the ground, not text on a fill
+            out["muted"] = hexes["muted"] = colour
+            basis["muted"] = f"a neutral text colour on {len(seen)} route(s), {_pct(share)} of the paint"
+        else:
+            counter[kind] = counter.get(kind, 0) + 1
+            role = f"{kind}-{counter[kind]}"
+            token = next((name for name, v in sorted((shared_tokens or {}).items()) if delta_e(hex_to_rgb(colour), v[:3]) <= 0.01), None)
+            extra[role] = token or colour
+            hexes[role] = colour
+            basis[role] = (f"{colour} as {token}, " if token else "") + f"{kind} on {len(seen)} route(s), {_pct(share)} of the paint"
+        palette.append(colour)
+    if extra:
+        out["colours"] = extra
+    return out, hexes, basis
+
+
+def infer_contract(pages: Sequence[Dict], label: str = "") -> Dict:
+    """The contract the captured product already keeps: its system values, the outliers left out, and the basis of each.
+
+    Only the stances a measurement can decide are inferred (faces, colours, budgets, spacing base, radii, shadows,
+    motion); avoid and embrace are judgments a person makes."""
+    schemes = sorted({pg["scheme"] for pg in pages}, key=lambda s: (s == "dark", s))  # light or unnamed first
+    base_scheme = schemes[0]
+    base = [pg for pg in pages if pg["scheme"] == base_scheme]
+    n = len(base)
+    outliers: List[Dict] = []
+    basis: Dict[str, str] = {}
+    d: Dict = {"name": f"As built{': ' + label if label else ''}"}
+    colours, hexes, colour_basis = infer_colours(base, outliers, base_scheme)
+    d.update(colours)
+    basis.update(colour_basis)
+
+    # Faces, from the widest width: a role face must be on every route, or the contract would call it unused.
+    chars: Dict[str, int] = {}
+    shown: Dict[str, str] = {}
+    face_routes: Dict[str, set] = {}
+    face_repeat: Dict[str, bool] = {}
+    for pg in base:
+        m = _widest(pg)
+        page: Dict[str, int] = {}
+        for k, c in (m.get("fonts") or {}).items():
+            fam = k.rsplit("|", 2)[0]
+            fk = face_key(fam)
+            page[fk] = page.get(fk, 0) + c
+            shown.setdefault(fk, fam.strip().strip("'\""))
+        total = sum(page.values()) or 1
+        display_here = face_key(fingerprint(m)["display"] or "")  # the face of the route's largest size: its headings
+        for fk, c in page.items():
+            chars[fk] = chars.get(fk, 0) + c
+            face_routes.setdefault(fk, set()).add(pg["route"])
+            face_repeat[fk] = face_repeat.get(fk, False) or c / total >= INFER_FACE_SHARE or fk == display_here
+    kept_faces = [fk for fk in sorted(chars, key=lambda k: -chars[k]) if _kept(face_routes[fk], face_repeat[fk])]
+    for fk in chars:
+        if fk not in kept_faces:
+            outliers.append({"aspect": "face", "value": shown[fk], "routes": sorted(face_routes[fk]), "scheme": base_scheme,
+                             "why": f"{chars[fk]} characters on one route"})
+    everywhere = [fk for fk in kept_faces if len(face_routes[fk]) == n]
+    display = _consensus(face_key(fingerprint(_widest(pg))["display"] or "") for pg in base)
+    extra_faces = []
+    for fk in kept_faces:
+        if fk in everywhere and MONO_FACE.search(fk) and "mono" not in d:
+            d["mono"] = shown[fk]
+        elif fk in everywhere and "body" not in d:
+            d["body"] = shown[fk]
+        elif fk in everywhere and fk == display and "display" not in d:
+            d["display"] = shown[fk]
+        else:
+            extra_faces.append(shown[fk])
+    if extra_faces:
+        d["extra_faces"] = extra_faces
+    basis["faces"] = (", ".join(f"{r} {d[r]}" for r in ("display", "body", "mono") if r in d) or "no face on every route") + \
+        (f"; also {', '.join(extra_faces)}" if extra_faces else "") + "; a role face is one on every route"
+
+    # Type sizes and button styles: budgets are counted per width, so the budget is the most system values at one width.
+    def budget(aspect: str, per_width) -> Tuple[Optional[int], List[str]]:
+        best, at_widest = 0, None
+        for w in sorted({w for pg in base for w in pg["vps"]}, reverse=True):
+            routes_of: Dict[str, set] = {}
+            repeat: Dict[str, bool] = {}
+            for pg in base:
+                if w in pg["vps"]:
+                    for value, rep in per_width(pg["vps"][w]).items():
+                        routes_of.setdefault(value, set()).add(pg["route"])
+                        repeat[value] = repeat.get(value, False) or rep
+            kept = [v for v in routes_of if _kept(routes_of[v], repeat[v])]
+            best = max(best, len(kept))
+            at_widest = kept if at_widest is None else at_widest
+            for v in routes_of:
+                if v not in kept:
+                    o = next((o for o in outliers if o["aspect"] == aspect and o["value"] == v), None)
+                    if o:  # the same one-off at another width
+                        o["routes"] = sorted(set(o["routes"]) | routes_of[v])
+                        o["widths"].append(w)
+                    else:
+                        outliers.append({"aspect": aspect, "value": v, "routes": sorted(routes_of[v]), "scheme": base_scheme,
+                                         "widths": [w], "why": "used once on one route"})
+        return best or None, at_widest or []
+
+    def sizes(m: Dict) -> Dict[str, bool]:
+        per: Dict[float, int] = {}
+        for k, c in (m.get("fonts") or {}).items():
+            s = float(k.rsplit("|", 2)[1])
+            per[s] = per.get(s, 0) + c
+        total = sum(per.values()) or 1
+        largest = max((s for s, c in per.items() if c >= 3), default=None)
+        return {f"{s:g}px": c / total >= INFER_TEXT_SHARE or s == largest for s, c in per.items()}
+
+    def controls(m: Dict) -> Dict[str, bool]:
+        return {control_label(sig): v.get("count", 0) >= 2 for sig, v in ((m.get("anatomy") or {}).get("controls") or {}).items()}
+
+    ts, kept_sizes = budget("type size", sizes)
+    if ts:
+        d["type_sizes_max"] = min(ts, 40)
+        basis["type_sizes_max"] = f"{ts} sizes kept at the busiest width (a size on two routes, over 1% of a route's text, or its largest)"
+    cm, _ = budget("button style", controls)
+    if cm:
+        d["controls_max"] = min(cm, 40)
+        basis["controls_max"] = f"{cm} button styles kept at the busiest width (on two routes, or on two buttons)"
+
+    # Radii and shadows: the contract checks them at every width, so every width counts. A repeat is two elements in
+    # one layout of one route: counts are never added across widths, where one element shows once per width.
+    r_routes: Dict[str, set] = {}
+    r_repeat: Dict[str, bool] = {}
+    heavy_routes: set = set()
+    heavy_repeat = False
+    shadowed = False
+    animated = 0
+    for pg in base:
+        for m in pg["vps"].values():
+            for k, v in ((m.get("anatomy") or {}).get("radii") or {}).items():
+                if k != "0":
+                    r_routes.setdefault(k, set()).add(pg["route"])
+                    r_repeat[k] = r_repeat.get(k, False) or v.get("count", 0) >= 2
+            heavy_here = 0
+            for sh in [dict(s, kind="box-shadow") for s in m.get("shadows", [])] + list(m.get("otherShadows", [])):
+                parts = _shadow_parts(sh)
+                shadowed = shadowed or bool(parts)
+                if any(blur > 24 or abs(y) > 16 or (blur >= 12 and a >= 0.2 and oklch(hex_to_rgb(c))[1] >= 0.08) for _x, y, blur, c, a in parts):
+                    heavy_routes.add(pg["route"])
+                    heavy_here += 1
+            heavy_repeat = heavy_repeat or heavy_here >= 2
+            animated = max(animated, m.get("animated", 0))
+    radii = []
+    for k in sorted(r_routes, key=lambda k: (k == "pill", float(k) if k != "pill" else 0)):
+        if _kept(r_routes[k], r_repeat[k]):
+            radii.append("pill" if k == "pill" else _num(float(k)))
+        else:
+            outliers.append({"aspect": "radius", "value": k if k == "pill" else f"{k}px", "routes": sorted(r_routes[k]),
+                             "scheme": base_scheme, "why": "one element on one route"})
+    d["radii"] = radii or [0]
+    basis["radii"] = (", ".join(str(r) for r in radii) + " (on two routes, or on more than one element)") if radii else \
+        "square corners only: no rounded corner repeats"
+    d["shadows"] = "none" if not shadowed else "any" if _kept(heavy_routes, heavy_repeat) else "subtle"
+    basis["shadows"] = {"none": "no shadow on any route", "subtle": "shadows, none heavy or coloured more than once",
+                        "any": "heavy or coloured shadows on two routes or more"}[d["shadows"]]
+    if d["shadows"] == "subtle" and heavy_routes:
+        outliers.append({"aspect": "shadow", "value": "heavy or coloured shadow", "routes": sorted(heavy_routes), "scheme": base_scheme,
+                         "why": "one element on one route"})
+    d["motion"] = "none" if animated == 0 else "feedback" if animated <= 3 else "expressive"
+    basis["motion"] = f"at most {animated} animated element(s) on a route"
+
+    # Spacing: the largest base most stacked gaps sit on, pooled over routes at the widest width.
+    gaps: Dict[int, int] = {}
+    for pg in base:
+        for g, c in ((_widest(pg).get("anatomy") or {}).get("gaps") or {}).items():
+            gaps[int(g)] = gaps.get(int(g), 0) + c
+    total = sum(gaps.values())
+    if total >= 5:
+        for b in INFER_SPACING_BASES:
+            on = sum(c for g, c in gaps.items() if _on_scale(g, b)) / total
+            if on >= 0.8:
+                d["spacing_base"] = b
+                basis["spacing_base"] = f"{on * 100:.0f}% of {total} stacked gaps are multiples of {b}px"
+                break
+        else:
+            basis["spacing_base"] = f"not inferred: no base of {', '.join(map(str, INFER_SPACING_BASES))}px holds 80% of {total} stacked gaps"
+    else:
+        basis["spacing_base"] = f"not inferred: {total} stacked gaps measured, too few"
+
+    # The accent budget: the most any route's first viewport paints today, so a page that paints more is a finding.
+    if d.get("accent"):
+        shares = [_share(((_widest(pg).get("anatomy") or {}).get("viewportFills") or {}), d["accent"],
+                         float(_widest(pg)["viewport"]["width"] * _widest(pg)["viewport"]["height"]) or 1.0) for pg in base
+                  if _widest(pg).get("anatomy")]
+        shares = [s for s in shares if s is not None]
+        if shares:
+            d["accent_budget"] = min(1.0, max(0.01, math.ceil(round(max(shares) * 100, 6)) / 100))  # round first: 0.07 * 100 is 7.000000000000001
+            basis["accent_budget"] = f"the most accent a route's first viewport paints, {max(shares) * 100:.1f}%, rounded up"
+
+    # Other schemes: colours only, as the contract allows.
+    for scheme in schemes[1:]:
+        over, _, sb = infer_colours([pg for pg in pages if pg["scheme"] == scheme], outliers, scheme)
+        sb = "; ".join(f"{k}: {v}" for k, v in sb.items())
+        diff = {k: v for k, v in over.items() if k != "colours" and d.get(k) != v}
+        if over.get("colours"):
+            diff["colours"] = over["colours"]
+        if diff and scheme in SCHEMES:
+            d.setdefault("schemes", {})[scheme] = diff
+            basis[f"schemes.{scheme}"] = sb
+    d["picked"] = True
+    d["notes"] = (f"Inferred by atelier.py infer from {len(pages)} capture(s) on {_dt.date.today().isoformat()}: the product as "
+                  "built, not a direction. Review each stance, rename the colour roles, and add avoid and embrace before adopting it.")
+    return {"direction": d, "hexes": hexes, "basis": basis, "outliers": outliers, "routes": [pg["route"] for pg in pages],
+            "schemes": schemes, "sizes": sorted(float(s[:-2]) for s in kept_sizes),
+            "widths": sorted({w for pg in pages for w in pg["vps"]}, reverse=True)}
+
+
+def infer_drift(pages: Sequence[Dict], d: Dict) -> List[Dict]:
+    """Check every route and width against the inferred contract, as capture would: what the contract flags today,
+    grouped by key across routes."""
+    grouped: Dict[str, Dict] = {}
+    for pg in pages:
+        scheme = pg["scheme"] or None
+        widest = max(pg["vps"])
+        found = direction_conformance(pg["vps"][widest], d, widest, [], scheme=scheme)["findings"] + \
+            narrow_conformance(pg["vps"], d, scheme)
+        for f in found:
+            g = grouped.setdefault(f["key"], {"key": f["key"], "confidence": f["confidence"], "what": f["what"],
+                                              "where": f.get("where", ""), "routes": set(), "widths": set()})
+            g["routes"].add(pg["route"] + (f" ({pg['scheme']})" if pg["scheme"] and len({p["scheme"] for p in pages}) > 1 else ""))
+            if f.get("width"):
+                g["widths"].add(f["width"])
+    return [dict(g, routes=sorted(g["routes"]), widths=sorted(g["widths"], reverse=True))
+            for g in sorted(grouped.values(), key=lambda g: (g["confidence"] != "measured", -len(g["routes"]), g["key"]))]
+
+
+def _token_name(text: str) -> str:
+    """DTCG names cannot hold '{', '}', '.' or start with '$'."""
+    return re.sub(r"[{}.$]", "-", str(text)).strip("-") or "value"
+
+
+def dtcg_tokens(result: Dict) -> Dict:
+    """The inferred system as a Design Tokens (DTCG 2025.10) file: colours, faces, radii, type sizes and the spacing base."""
+    d, hexes = result["direction"], result["hexes"]
+
+    def colour(h: str) -> Dict:
+        return {"$type": "color", "$value": {"colorSpace": "srgb", "components": [round(c / 255, 4) for c in hex_to_rgb(h)], "hex": h}}
+
+    def dim(v: float) -> Dict:
+        return {"$type": "dimension", "$value": {"value": _num(v), "unit": "px"}}
+
+    out: Dict = {"$description": f"{d['name']}: inferred by atelier.py infer from measured captures. "
+                 + ("Base scheme only; " + ", ".join(d.get("schemes", {})) + " colours are in directions.json. " if d.get("schemes") else "")}
+    out["color"] = {_token_name(k): colour(v) for k, v in hexes.items()}
+    faces = {r: d[r] for r in ("display", "body", "mono") if d.get(r)}
+    for i, f in enumerate(d.get("extra_faces", []), 1):
+        faces[f"extra-{i}"] = f
+    if faces:
+        out["font-family"] = {k: {"$type": "fontFamily", "$value": v} for k, v in faces.items()}
+    radii = [r for r in d.get("radii", []) if r != "pill" and r != 0]
+    if radii or "pill" in d.get("radii", []):
+        out["radius"] = {_token_name(f"r{r:g}"): dim(r) for r in radii}
+        if "pill" in d.get("radii", []):
+            out["radius"]["pill"] = dict(dim(9999), **{"$description": "fully rounded"})
+    if result["sizes"]:  # the sizes kept at the widest width; fluid type renders others at narrower ones
+        out["font-size"] = {_token_name(f"s{s:g}"): dim(s) for s in result["sizes"]}
+    if d.get("spacing_base"):
+        out["space"] = {"base": dim(d["spacing_base"])}
+    return out
+
+
+def render_infer(result: Dict, drift: List[Dict]) -> str:
+    d = result["direction"]
+    widths = result["widths"]
+    lines = [f"# Inferred contract: {_cell(d['name'])}", "",
+             f"From {len(result['routes'])} capture(s) ({', '.join(_cell(r) for r in result['routes'])}) at {', '.join(map(str, widths))} wide"
+             + (f", schemes {', '.join(s or 'default' for s in result['schemes'])}" if len(result["schemes"]) > 1 else "") + ".", "",
+             "This is the design system the product keeps today, measured: the values it repeats. It is not a direction. "
+             "Review every stance before you adopt it: an as-built contract also enshrines the product's mistakes.", "",
+             "## Contract", "", "| Field | Inferred | Basis |", "|---|---|---|"]
+    for field in ("ground", "ink", "muted", "accent", "on_accent", "colours", "display", "body", "mono", "extra_faces", "type_sizes_max",
+                  "controls_max", "spacing_base", "radii", "shadows", "motion", "accent_budget"):
+        if field not in d:
+            if field in result["basis"]:
+                lines.append(f"| `{field}` | not inferred | {_cell(result['basis'][field])} |")
+            continue
+        v = d[field]
+        shown = ", ".join(f"{k} {x}" for k, x in v.items()) if isinstance(v, dict) else ", ".join(map(str, v)) if isinstance(v, list) else str(v)
+        why = "; ".join(f"{k}: {result['basis'].get(k, '')}" for k in v) if field == "colours" else             result["basis"]["faces"] if field in ("display", "body", "mono", "extra_faces") else result["basis"].get(field, "")
+        lines.append(f"| `{field}` | {_cell(shown)} | {_cell(why)} |")
+    for s, over in (d.get("schemes") or {}).items():
+        lines.append(f"| `schemes.{s}` | {_cell(', '.join(f'{k} {v}' for k, v in over.items()))} | {_cell(result['basis'].get(f'schemes.{s}', ''))} |")
+    lines += ["", "Not inferred: `avoid` and `embrace` (which familiar patterns the product rejects is a judgment, not a measurement), "
+              "and the concept.", "", "## Outliers", ""]
+    if result["outliers"]:
+        lines += ["Values the product uses without repeating them, left out of the contract. Each is drift to fix, or a one-off that "
+                  "earns its place: then add it to the contract and say why.", "",
+                  "| Aspect | Value | Routes | Why left out |", "|---|---|---|---|"]
+        for o in result["outliers"]:
+            at_w = f" at {', '.join(map(str, o['widths']))}" if o.get("widths") else ""
+            sch = f" ({o['scheme']})" if o.get("scheme") and len(result["schemes"]) > 1 else ""
+            lines.append(f"| {o['aspect']}{sch} | {_cell(o['value'])} | {_cell(', '.join(o['routes']))} | {_cell(o['why'] + at_w)} |")
+    else:
+        lines.append("None: every value measured repeats across routes or elements.")
+    lines += ["", "## What this contract flags today", "",
+              "Every route and width checked against the inferred contract, as `capture --direction` will check them. "
+              "This is the drift a gate would hold the product to.", ""]
+    if drift:
+        lines += ["| Confidence | Finding | Where | Routes | Widths |", "|---|---|---|---|---|"]
+        for g in drift:
+            lines.append(f"| {g['confidence']} | {_cell(g['what'])} | {_cell(g['where'])} | {_cell(', '.join(g['routes']))} | "
+                         f"{', '.join(map(str, g['widths']))} |")
+    else:
+        lines.append("Nothing: every route conforms to the contract it keeps.")
+    lines += ["", "## Next", "",
+              "1. Read the contract and the outliers with the product's owner; rename the colour roles (`text-1`, `fill-1`) to what they mean.",
+              "2. Add `avoid` and `embrace`, then copy the entry into `review/directions.json` (`\"picked\": true`).",
+              "3. Capture with `--direction review/directions.json`; fix or accept each finding, and start the gate with `check --write-baseline` "
+              "if the product cannot be fixed at once.",
+              "4. `tokens.tokens.json` holds the same system as Design Tokens (DTCG 2025.10), for Style Dictionary or a design tool.", ""]
+    return "\n".join(lines)
+
+
+def cmd_infer(args) -> int:
+    try:
+        pages = infer_pages(args.inputs)
+    except ValueError as exc:
+        print(f"infer: {exc}", file=sys.stderr)
+        return 2
+    out = Path(args.out)
+    target = out / "directions.json"
+    if target.is_file():  # never overwrite a contract a person wrote: only one this command wrote
+        try:
+            mine = all(str(e.get("notes", "")).startswith("Inferred by atelier.py infer") for e in json.loads(target.read_text(encoding="utf-8")))
+        except (ValueError, AttributeError, TypeError):
+            mine = False
+        if not mine:
+            print(f"infer: {target} exists and was not written by infer; choose another --out", file=sys.stderr)
+            return 2
+    result = infer_contract(pages, args.name or "")
+    d = result["direction"]
+    errs = validate_direction(d)
+    if errs:  # a bug, not the user's input: never write a contract the checks would refuse
+        print("infer: the inferred contract is invalid:\n  " + "\n  ".join(errs), file=sys.stderr)
+        return 2
+    drift = infer_drift(pages, d)
+    out.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps([d], indent=1), encoding="utf-8")
+    (out / "tokens.tokens.json").write_text(json.dumps(dtcg_tokens(result), indent=1), encoding="utf-8")
+    (out / "inferred.md").write_text(render_infer(result, drift), encoding="utf-8")
+    print(f"{out / 'inferred.md'}: a contract from {len(pages)} capture(s), {len(result['outliers'])} outlier(s), "
+          f"{sum(g['confidence'] == 'measured' for g in drift)} measured finding(s) against it.")
+    return 0
+
+
 # ---- dossier: one offline record of a run ----------------------------------------------------------------------------
 
 def _pass_order(p: Path) -> Tuple[int, str]:
@@ -4194,6 +4681,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     sv.add_argument("--timeout", type=int, default=45, help="page load timeout per route, seconds")
     sv.add_argument("--direction", help="directions.json (the entry marked \"picked\": true): check each route and the product budgets")
     sv.set_defaults(func=cmd_survey)
+
+    inf = sub.add_parser("infer", help="the contract a product already keeps, from its captures: system values, outliers, "
+                                       "what the contract flags, and Design Tokens")
+    inf.add_argument("inputs", nargs="+", metavar="PATH", help="a survey folder, capture folders or evidence.json files")
+    inf.add_argument("--out", required=True, help="folder for directions.json, inferred.md and tokens.tokens.json, e.g. review/inferred")
+    inf.add_argument("--name", help="a label for the contract's name (default: none)")
+    inf.set_defaults(func=cmd_infer)
 
     ds = sub.add_parser("dossier", help="one offline HTML record of a run: direction, passes, what was fixed and what is open")
     ds.add_argument("review", nargs="?", default="review", help="the run's folder (default: review)")

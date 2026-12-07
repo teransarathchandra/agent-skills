@@ -5,6 +5,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- `atelier` 0.10.0, the contract a product already keeps. Design and research: `docs/superpowers/specs/2026-12-07-atelier-infer-contract.md`; tests: `tests/test_atelier_infer.py`; validation: `docs/atelier/VALIDATION.md`.
+  - `atelier.py infer` reads a survey, capture folders or evidence.json files (no browser) and writes the design system the product repeats as a valid direction contract: role and extra colours (by their `:root` token when every route defines one), faces, type-size and button-style budgets, spacing base, radii, shadow and motion stances, accent budget, and dark-scheme colours.
+  - A value is kept when it repeats, on two routes or more than once on one; the rest are named as outliers with their routes and widths. `avoid` and `embrace` are never inferred.
+  - inferred.md checks every route and width against the inferred contract, exactly as `capture --direction` will, so an existing product goes from survey to contract to `capture --direction` and the `check` gate without writing the contract by hand.
+  - `tokens.tokens.json` exports the system as Design Tokens (DTCG 2025.10). A directions.json that `infer` did not write is never overwritten.
 - `atelier` 0.9.0, where each value comes from. Design and research: `docs/superpowers/specs/2026-12-06-atelier-source-tracing.md`; tests: `tests/test_atelier_source.py` (a fixture with one element per cascade case and a Dart Sass source map); validation: `docs/atelier/VALIDATION.md`.
   - Each radius, shadow and colour finding (contrast, off-token, off-palette) is traced on the live page, at its width or in its state, to the declaration that won: the rule's selector, file and line (the original line through a source map), the style attribute, an inherited colour, the browser's default, or a script-built sheet. evidence.md shows it in a "Set by" column.
   - A `var()` names where each custom property is defined and its value, so a fix can land on the token.
