@@ -853,6 +853,7 @@
    * same elements in the same order; call atelierAdaptProbe(true) to start a new list.
    */
   function atelierAdaptProbe(fresh) {
+    restore = null;
     if (fresh || !window.__atelierLeaves) {
       window.__atelierLeaves = textElements().filter(function (el) {
         return visible(el) && !ariaHidden(el) && !screenReaderOnly(el) && !textOutOfBox(el);
@@ -892,7 +893,8 @@
         }
       }
       if (!pinned(el)) rects.forEach(function (r) {
-        var l = { i: i, top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom), left: Math.max(r.left, view.left), right: Math.min(r.right, view.right) };
+        var l = { i: i, top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom), left: Math.max(r.left, view.left), right: Math.min(r.right, view.right),
+                  sy: window.scrollY, sx: window.scrollX };
         if (l.bottom - l.top > 1 && l.right - l.left > 1) lines.push(l); // only what the reader can see can overlap
       });
     });
@@ -909,6 +911,9 @@
         if (w <= 2 || h < 0.25 * Math.min(p.bottom - p.top, q.bottom - q.top)) continue;
         var A = leaves[p.i], B = leaves[q.i];
         if (A.contains(B) || B.contains(A)) continue;
+        var cx = (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2 + p.sx;
+        var cy = (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2 + p.sy;
+        if (!seenTogether(A, B, cx, cy)) continue;
         var key = Math.min(p.i, q.i) + "|" + Math.max(p.i, q.i);
         if (seen[key]) continue;
         seen[key] = true;
@@ -918,7 +923,34 @@
     }
     var de = document.documentElement;
     if (de.scrollWidth > window.innerWidth + 1) out.overflow = { scrollWidth: de.scrollWidth };
+    if (restore) window.scrollTo(restore[0], restore[1]);
     return out;
+  }
+
+  var restore = null;
+
+  /**
+   * Whether a reader sees both texts where their lines cross: what paints at that point, top first, must reach both
+   * with nothing opaque between them. A card stacked over another hides the one below; that is not text on text.
+   */
+  function seenTogether(A, B, x, y) {
+    if (!restore) restore = [window.scrollX, window.scrollY];
+    window.scrollTo(Math.max(0, x - window.innerWidth / 2), Math.max(0, y - window.innerHeight / 2));
+    var stack = document.elementsFromPoint(x - window.scrollX, y - window.scrollY);
+    var ia = -1, ib = -1;
+    for (var k = 0; k < stack.length; k++) {
+      if (ia < 0 && (stack[k] === A || A.contains(stack[k]))) ia = k;
+      if (ib < 0 && (stack[k] === B || B.contains(stack[k]))) ib = k;
+    }
+    if (ia < 0 || ib < 0) return false; // one of them is not painted there at all
+    var low = ia > ib ? A : B;
+    for (var j = Math.min(ia, ib); j < Math.max(ia, ib); j++) {
+      var e = stack[j];
+      if (e.contains(low)) continue; // an ancestor of the lower text paints behind it
+      var bg = rgba(getComputedStyle(e).backgroundColor);
+      if ((bg && bg[3] >= 0.9) || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(e.tagName)) return false;
+    }
+    return true;
   }
 
   // Links are left out: a contrast theme colours them with its own link colour, so a link keeps its affordance.
@@ -961,8 +993,10 @@
       if (fill || shadow || edged(cs)) controls.push(el);
     });
     document.querySelectorAll("svg").forEach(function (svg) {
-      // An icon inside a button is often aria-hidden and still the only thing a sighted reader sees: visibility decides.
+      // An icon inside a control is often aria-hidden and still the only thing a sighted reader sees there; an aria-hidden
+      // graphic elsewhere is decoration, and losing it loses nothing.
       if (svg.ownerSVGElement || !visible(svg)) return;
+      if (ariaHidden(svg) && !svg.closest('a, button, [role="button"], [role="tab"], [role="switch"], label')) return;
       var r = svg.getBoundingClientRect();
       if (Math.max(r.width, r.height) < 8 || Math.min(r.width, r.height) < 4 || r.width > 128 || r.height > 128) return; // icons, not illustrations
       if (paintOf(svg)) icons.push(svg);

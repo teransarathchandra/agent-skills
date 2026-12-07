@@ -19,6 +19,11 @@
   /* A scroll container inside a box that hides overflow: what grows past the box is still a scroll away. */
   .frame { height: 64px; overflow: hidden; margin-bottom: 1rem; }
   .frame-scroll { height: 56px; overflow: auto; }
+  /* An opaque card stacked over text: what the spacing pushes under it is hidden, never text on text. */
+  .stack { position: relative; width: 220px; min-height: 120px; margin-bottom: 1rem; }
+  .under { margin: 0; }
+  .cover { position: absolute; left: 0; right: 0; top: 46px; bottom: 0; background: #e8e1d0; padding: 4px; }
+  .deco path { fill: #fff6c2; }
   /* Planted: px sizes ignore the reader's text size. */
   .legal { font-size: 12px; line-height: 1.5; }
   /* Planted: a toolbar that cannot wrap fits at 390 only until its text needs more room. */
@@ -42,6 +47,8 @@
   <p class="after" id="after">The harbour gate locks at ten.</p>
   <div class="scroller" id="scroller">Tide tables for the week are kept at the office and online for every berth.</div>
   <div class="frame"><div class="frame-scroll" id="framed">Slipway bookings open a week ahead.</div></div>
+  <div class="stack"><p class="under" id="under">Moorings are let for the season with a deposit held.</p><div class="cover" id="cover">Season holders</div></div>
+  <svg class="deco" aria-hidden="true" width="24" height="24"><path d="M0 0h24v24H0z"/></svg>
   <div class="already" id="already">A long berth name that is always shortened</div>
   <div class="row">
     <div class="btn fill" role="button" tabindex="0" id="book">Book</div>

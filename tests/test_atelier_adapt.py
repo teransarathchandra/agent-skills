@@ -161,7 +161,7 @@ class AdaptEndToEnd(unittest.TestCase):
 
     def test_near_misses_stay_clean(self):
         text = json.dumps([f for f in self.ev["findings"] if f["check"] in ("text-spacing", "text-size", "forced-colours")])
-        for clean in ("div#already", "div#scroller", "div#framed", "button#hold", "button#ask", "own-icon"):
+        for clean in ("div#already", "div#scroller", "div#framed", "p#under", "div#cover", "svg.deco", "main > svg", "button#hold", "button#ask", "own-icon"):
             self.assertNotIn(clean, text)
 
     def test_every_adaptation_is_captured_and_summarised(self):
