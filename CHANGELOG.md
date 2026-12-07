@@ -76,6 +76,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - `review/STATE.md` and `review/BRIEF.md` let an interrupted run resume where it stopped; `capture` keeps the state's latest-capture line current.
 
 ### Fixed
+- `workbench` 0.1.1: the version moves with the README change that says it reads PR status through `gh`, so `claude plugin update` delivers it to existing installs.
 - `atelier`: a failed request on the page's own site is named by its path, so its runtime key is the same on any port or host. Its `--compare` key changes once.
 - `atelier`: custom properties are now read from the computed style as well, so pages whose CSS the browser will not expose (cross-origin stylesheets, `file://` pages) get token adherence and contract token checks instead of skipping them.
 
