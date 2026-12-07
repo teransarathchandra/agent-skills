@@ -30,6 +30,10 @@
   .firm.firm { letter-spacing: 0 !important; }
   /* A layered !important outranks any unlayered rule: not tested, and counted. */
   @layer base { .layered { word-spacing: 0 !important; } }
+  /* Planted: the inner box clips only sideways; the outer one cuts what the spacing pushes below it. */
+  .vbox { height: 42px; overflow-y: hidden; margin-bottom: 1rem; }
+  .clipx { overflow-x: clip; overflow-y: visible; width: 15rem; line-height: 1.25; }
+  /* Planted: paragraph spacing pinned in a style attribute (below). */
   /* Planted: px sizes ignore the reader's text size. */
   .legal { font-size: 12px; line-height: 1.5; }
   /* Planted: a toolbar that cannot wrap fits at 390 only until its text needs more room. */
@@ -60,6 +64,8 @@
   <p class="firm">Fuel is sold at the quay.</p>
   <p class="layered">Water is free on every berth.</p>
   <p class="tight" style="line-height: 1.1 !important">Showers close at nine.</p>
+  <div class="vbox"><div class="clipx" id="clipx">Keys are left at the office in an envelope.</div></div>
+  <p class="flush" style="margin-bottom: 0 !important">Bins are by the gate.</p>
   <div class="already" id="already">A long berth name that is always shortened</div>
   <div class="row">
     <div class="btn fill" role="button" tabindex="0" id="book">Book</div>

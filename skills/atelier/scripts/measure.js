@@ -869,28 +869,30 @@
       if (!el.isConnected || !visible(el)) return;
       var rects = lineRects(el);
       if (!rects.length) return;
-      // The nearest ancestor that clips: text past its padding box is lost to the reader. A scroll container on the way
-      // keeps it reachable, so the walk stops there. Every clipping ancestor also trims what the reader sees of each line.
-      var view = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, judged = false;
+      // Per axis, the nearest ancestor that clips: text past its padding box is lost to the reader. A scroll container
+      // keeps that axis reachable, so the axis is settled there. Every clipping ancestor also trims what the reader sees.
+      var view = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, doneX = false, doneY = false, worst = null;
       for (var a = el, depth = 0; a && a !== document.body && depth < 10; a = a.parentElement, depth++) {
         var cs = getComputedStyle(a);
         if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
         var b = a.getBoundingClientRect();
         var left = b.left + a.clientLeft, top = b.top + a.clientTop, right = left + a.clientWidth, bottom = top + a.clientHeight;
         view = { left: Math.max(view.left, left), top: Math.max(view.top, top), right: Math.min(view.right, right), bottom: Math.min(view.bottom, bottom) };
-        if (judged) continue;
-        var hx = cs.overflowX === "hidden" || cs.overflowX === "clip", hy = cs.overflowY === "hidden" || cs.overflowY === "clip";
-        if (!hx && !hy) { judged = true; continue; } // a scroll container: the rest is a scroll away
-        judged = true;
+        var hx = !doneX && cs.overflowX !== "visible", hy = !doneY && cs.overflowY !== "visible";
+        if (hx) doneX = true;
+        if (hy) doneY = true;
+        hx = hx && (cs.overflowX === "hidden" || cs.overflowX === "clip"); // scroll or auto: a scroll away
+        hy = hy && (cs.overflowY === "hidden" || cs.overflowY === "clip");
         var lost = 0;
         rects.forEach(function (r) {
           if (hy) lost = Math.max(lost, r.bottom - bottom, top - r.top);
           if (hx) lost = Math.max(lost, r.right - right, left - r.left);
         });
-        if (lost > 2 && out.cut.length < 40) {
-          out.cut.push({ i: i, selector: selectorOf(el), text: sample(text), lost: Math.round(lost), by: a === el ? "itself" : selectorOf(a),
-                         ellipsis: cs.textOverflow === "ellipsis" || (cs.webkitLineClamp && cs.webkitLineClamp !== "none") });
-        }
+        if (lost > 2 && (!worst || lost > worst.lost)) worst = { lost: lost, a: a, cs: cs };
+      }
+      if (worst && out.cut.length < 40) {
+        out.cut.push({ i: i, selector: selectorOf(el), text: sample(text), lost: Math.round(worst.lost), by: worst.a === el ? "itself" : selectorOf(worst.a),
+                       ellipsis: worst.cs.textOverflow === "ellipsis" || (worst.cs.webkitLineClamp && worst.cs.webkitLineClamp !== "none") });
       }
       if (!pinned(el)) rects.forEach(function (r) {
         var l = { i: i, top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom), left: Math.max(r.left, view.left), right: Math.min(r.right, view.right),
@@ -930,19 +932,23 @@
   var restore = null;
 
   /**
-   * Whether WCAG's spacing took on each text element: at least 0.12em letters, 0.16em words, 1.5 lines. An author's
+   * Whether WCAG's spacing took on each text element: at least 0.12em letters, 0.16em words, 1.5 lines, and 2em after
+   * each paragraph. An author's
    * !important in a style attribute (or a cascade layer) outranks the test sheet. In a style attribute the reader cannot
    * change it either, so it is named; the rest is counted as not tested.
    */
   function atelierSpacingHeld() {
     var out = { held: 0, inline: [] };
-    (window.__atelierLeaves || []).forEach(function (el) {
+    var els = new Set(window.__atelierLeaves || []);
+    document.querySelectorAll("p").forEach(function (p) { els.add(p); }); // a paragraph of links is no leaf, yet has a margin
+    els.forEach(function (el) {
       if (!el.isConnected || !visible(el)) return;
       var cs = getComputedStyle(el), fs = parseFloat(cs.fontSize) || 0;
       if (!fs) return;
       var ls = parseFloat(cs.letterSpacing) || 0, ws = parseFloat(cs.wordSpacing) || 0, lh = parseFloat(cs.lineHeight);
-      if (ls >= 0.12 * fs - 0.5 && ws >= 0.16 * fs - 0.5 && lh >= 1.5 * fs - 0.5) return;
-      var inline = ["line-height", "letter-spacing", "word-spacing"].some(function (p) { return el.style.getPropertyPriority(p) === "important"; });
+      var para = el.tagName !== "P" || parseFloat(cs.marginBottom) >= 2 * fs - 0.5;
+      if (para && ls >= 0.12 * fs - 0.5 && ws >= 0.16 * fs - 0.5 && lh >= 1.5 * fs - 0.5) return;
+      var inline = ["line-height", "letter-spacing", "word-spacing", "margin-bottom", "margin-block-end"].some(function (p) { return el.style.getPropertyPriority(p) === "important"; });
       if (!inline) out.held++;
       else if (out.inline.length < 40) out.inline.push({ selector: selectorOf(el), text: sample(ownText(el)) });
     });

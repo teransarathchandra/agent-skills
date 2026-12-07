@@ -1309,7 +1309,7 @@ def adaptation_findings(adapt: Dict, width: int) -> Tuple[List[Dict], List[Dict]
         if held:
             for h in held["inline"][:ADAPT_CAP]:
                 new.append(_finding("text-spacing", "measured", width,
-                                    f"\"{h['text']}\" keeps its own spacing: an !important line height, letter or word spacing in its "
+                                    f"\"{h['text']}\" keeps its own spacing: an !important line height, letter, word or paragraph spacing in its "
                                     "style attribute outranks the reader's; drop the !important", h["selector"],
                                     key=f"text-spacing|fixed|{h['selector']}"))
             if held["held"]:

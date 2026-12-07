@@ -171,6 +171,8 @@ class AdaptEndToEnd(unittest.TestCase):
             "text-spacing|cut|div#card", "text-spacing|overflow|390",
             "text-spacing|cut|body > main > div.twin",  # the second twin; the first is cut before any setting
             "text-spacing|fixed|body > main > p.tight",  # an !important line height in its style attribute
+            "text-spacing|fixed|body > main > p.flush",  # an !important paragraph margin in its style attribute
+            "text-spacing|cut|div#clipx", "text-size|cut|div#clipx",  # the inner box clips sideways only; the outer cuts it
             "text-size|cut|div#card", "text-size|overlap|p#teaser|p#after",
             "text-size|overflow|390", "text-size|fixed",
             "forced-colours|boundary|div#book",
