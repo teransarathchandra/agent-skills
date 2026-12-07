@@ -22,6 +22,7 @@ Composition is how the screen guides the eye and the hand. Choose it from the co
 - Decide the reading order before styling: first, second, third. Then make the first thing unmistakable through size, position, contrast or isolation, not all four at once.
 - One focal point per view. Two equal focal points is none.
 - The primary action sits where the eye arrives after understanding, not wherever there was room.
+- Write the order down in the Compose plan (first, second, third, and the primary action), then check it on render: pass the primary action to `capture --primary` (shown, in the first view, uncovered and unlike the other controls there, at every width), look at each width's squint view for what the eye meets first, and read the `focus-order` and `reading-order` findings for anything a reordering layout shows in a different order than it is read ([evidence.md](evidence.md#capture-and-measure)).
 
 ## Density
 

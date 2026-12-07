@@ -79,6 +79,7 @@ The ledger is off until you start it (`ledger add --init`, or say yes when Ateli
 | `references/ci.md` | Accepting a measured finding with its reason, and the CI gate |
 | `references/critique.md` | Capture protocol, reviewer brief, rubric, pass loop |
 | `references/evidence.md` | The tools: capture and measurement, what each check means and its limits, board, sheets, ledger, resuming |
+| `references/tryon.md` | Choosing among directions for a product that has pages: each painted onto the real page |
 | `scripts/atelier.py`, `scripts/measure.js` | Capture, measurement, board, sheets, ledger |
 | `references/design-md.md` | Writing and inheriting DESIGN.md |
 

@@ -17,6 +17,8 @@ The builder is the worst judge of the build: it remembers what it intended and s
 If no browser tool works, say so in the report: "Visual review not done: screenshots not captured (reason)." Then review the code against the checks below and label that review as code-only. Never describe what a screen looks like from code alone as if it had been seen.
 
 
+Give the reviewer the squint views (`<width>-squint.png`) with the Compose plan's intended order: first, second, third and the primary action.
+
 ## The independent reviewer
 
 Spawn a fresh, read-only subagent with no access to the build conversation. Use the `atelier-reviewer` agent type when it is available (`teran-skills:atelier-reviewer` when installed as a plugin). Its tools are limited to Read, Glob and Grep, so "edit nothing" is enforced, not just requested. Without it (for example a hand-copied skill), use a general-purpose subagent and give it the instructions below. Do not use a search agent that returns short summaries, such as `Explore`: the rubric answers would be cut. Give it:

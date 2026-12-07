@@ -367,7 +367,57 @@ def analyse_viewport(m: Dict, width: int, prefix: str = "") -> List[Dict]:
     for o in m.get("overlays", []):
         f.append(_finding("overlay", "uncertain", width, f"{o['position']} element covers {int(o['share'] * 100)}% of the viewport (banner or sticky bar?)",
                           o["selector"], key=f"overlay|{o['selector']}"))
+    if not prefix:
+        f += order_findings(m.get("reorders") or [], width) + primary_findings(m.get("primary"), width)
     return f
+
+
+def _ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def order_findings(reorders: Sequence[Dict], width: int) -> List[Dict]:
+    """A container whose children are seen in a different order than keyboard focus and screen readers meet them.
+    With links, buttons or fields among the moved children it is measured (WCAG 2.4.3: Tab moves against what is
+    seen); with content only it is uncertain, since whether the order changes the meaning (WCAG 1.3.2) is a judgment."""
+    out: List[Dict] = []
+    for ro in reorders:
+        what = (f"{ro['moved']} of {ro['children']} items are seen in a different order than they are read ({ro['why']}): "
+                f"\"{ro['item']}\" is seen {_ordinal(ro['seenAt'])} and read {_ordinal(ro['readAt'])}")
+        if ro.get("focusables"):
+            out.append(_finding("focus-order", "measured", width, what + f"; {ro['focusables']} link(s), button(s) or field(s) among them, "
+                                "so Tab moves against what is seen", ro["selector"], key=f"focus-order|{ro['selector']}"))
+        else:
+            out.append(_finding("reading-order", "uncertain", width, what + "; a screen reader reads them in the source order",
+                                ro["selector"], key=f"reading-order|{ro['selector']}"))
+    return out
+
+
+def primary_findings(pr: Optional[Dict], width: int) -> List[Dict]:
+    """The declared primary action (`capture --primary`): found and shown, inside the first view, not covered, and,
+    uncertain, whether other controls in the first view look the same as it."""
+    if not pr:
+        return []
+    sel = pr.get("declared", "")
+    if pr.get("error"):
+        return [_finding("primary-action", "measured", width, f"--primary `{sel}` is {pr['error']}", key="primary-action|selector")]
+    if not pr.get("visible"):
+        what = (f"the primary action `{sel}` matches nothing" if not pr.get("found") else
+                f"the primary action `{sel}` is on the page but not shown (in a closed menu, or hidden at this width)")
+        return [_finding("primary-action", "measured", width, what, sel, key=f"primary-action|missing|{width}")]
+    out: List[Dict] = []
+    name = f"the primary action \"{pr.get('text') or sel}\""
+    if not pr.get("inFirstView"):
+        out.append(_finding("primary-action", "measured", width, f"{name} starts {pr['top']}px down, below the first view ({pr['viewport']}px tall)",
+                            pr.get("selector", sel), key=f"primary-action|below|{width}"))
+    if pr.get("covered"):
+        out.append(_finding("primary-action", "measured", width, f"{name} is covered at its centre by `{pr['covered']}`",
+                            pr.get("selector", sel), key=f"primary-action|covered|{width}"))
+    if pr.get("alike"):
+        out.append(_finding("primary-action", "uncertain", width,
+                            f"{name} looks the same (fill, text colour, border, weight, height) as {len(pr['alike'])} other control(s) in the first view: "
+                            + ", ".join(f'"{t}"' for t in pr["alike"][:4]), pr.get("selector", sel), key=f"primary-action|alike|{width}"))
+    return out
 
 
 def document_findings(m: Dict) -> List[Dict]:
@@ -2310,6 +2360,19 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             page.screenshot(path=str(vshot))
             captures[f"{w} viewport"] = str(vshot)
         viewports[w] = _measure(page, script)
+        if getattr(args, "primary", None):
+            viewports[w]["primary"] = dict(page.evaluate("s => atelierPrimary(s)", args.primary), declared=args.primary)
+        if getattr(args, "squint", False):
+            # The squint test, for the reviewer: the first view blurred, so only mass, contrast and placement remain.
+            page.evaluate("scrollTo(0, 0)")
+            prev = page.evaluate("""() => { const s = document.documentElement.style;
+                const p = [s.getPropertyValue('filter'), s.getPropertyPriority('filter')];
+                s.setProperty('filter', 'blur(8px)', 'important'); return p; }""")
+            qshot = out / f"{w}-squint.png"
+            page.wait_for_timeout(100)
+            page.screenshot(path=str(qshot))
+            captures[f"{w} squint"] = str(qshot)
+            page.evaluate("p => { const s = document.documentElement.style; s.removeProperty('filter'); if (p[0]) s.setProperty('filter', p[0], p[1]); }", prev)
         if trace_on:  # before the keyboard probe moves focus: trace the page as it was measured
             viewports[w]["sources"] = trace_findings(page, url, traceable(viewports[w], w, direction, args.scheme))
         if w == max(widths):
@@ -3107,7 +3170,7 @@ def describe_source(src: Optional[Dict]) -> str:
 # missing h1 as best practice).
 ACCESSIBILITY = {"contrast": "WCAG 1.4.3", "placeholder-contrast": "WCAG 1.4.3", "target-size": "WCAG 2.5.8",
                  "name": "WCAG 4.1.2", "focus": "WCAG 2.4.7", "headings": "heading structure, best practice",
-                 "lang": "WCAG 3.1.1", "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3, AAA",
+                 "lang": "WCAG 3.1.1", "focus-order": "WCAG 2.4.3", "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3, AAA",
                  "text-spacing": "WCAG 1.4.12", "text-size": "the reader's text size, best practice (WCAG 1.4.4 is met by zoom)",
                  "forced-colours": "contrast themes, best practice"}
 
@@ -4320,6 +4383,7 @@ def collect_run(review: Path) -> Dict:
         ev["accepted"] = apply_accepted(ev, recorded_entries(ev) if entries is None else entries, today)
     run["sheets"] = sorted(review.glob("*.png"))
     run["board"] = review / "directions" / "board.html" if (review / "directions" / "board.html").is_file() else None
+    run["tryon"] = review / "tryon" / "index.html" if (review / "tryon" / "index.html").is_file() else None
     return run
 
 
@@ -4474,6 +4538,9 @@ def render_dossier(run: Dict, out: Path) -> str:
         if run["board"]:
             link = _rel(run["board"], base)
             parts.append(f"<p class=\"note\"><a href=\"{link}\">The direction board</a></p>")
+        if run.get("tryon"):
+            parts.append(f"<p class=\"note\"><a href=\"{e(_rel(run['tryon'], base) or '')}\">The directions tried on the product</a> "
+                         "(a simulation for choosing, not evidence about the build)</p>")
     if run["brief"]:
         parts.append(f"<h2>Brief</h2><div class=\"brief\">{_md_html(run['brief'])}</div>")
 
@@ -5339,7 +5406,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                    help="do not trace findings to the CSS rule, file and line that set each value")
     c.add_argument("--vision", action="store_true", help="also capture the first viewport under simulated colour-vision deficiencies")
     c.add_argument("--scheme", choices=SCHEMES, help="emulate prefers-color-scheme; the direction's overrides for it apply")
-    c.set_defaults(func=cmd_capture)
+    c.add_argument("--primary", metavar="SELECTOR",
+                   help="the page's primary action, as the composition decided it: is it shown, in the first view, uncovered "
+                        "and unlike the other controls there, at every width")
+    c.add_argument("--no-squint", dest="squint", action="store_false",
+                   help="skip the squint view (the first view blurred, for the reviewer) at each width")
+    c.set_defaults(func=cmd_capture, squint=True)
 
     r = sub.add_parser("report", help="build evidence.md from atelierMeasure() JSON saved by another browser tool")
     r.add_argument("measurements", nargs="+")

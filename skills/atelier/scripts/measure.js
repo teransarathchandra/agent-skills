@@ -711,7 +711,118 @@
         }
       });
     }
+    result.reorders = readingOrder();
     return result;
+  }
+
+  var FOCUSABLE = INTERACTIVE;
+
+  /**
+   * Reading order against what is seen. Only flex and grid containers that can reorder (a reversed direction, an
+   * `order`, an explicit grid placement or dense packing) are looked at, and only their own children: elsewhere the
+   * DOM order is the visual order by construction, and comparing whole-page positions would flag every sidebar.
+   * A child counts when it holds text or something focusable. The visual order is read by XY-cut (xyOrder). Keyboard
+   * focus and screen readers follow the DOM order.
+   */
+  /**
+   * The order boxes are read in, by recursive XY-cut (as in document layout analysis): split where a horizontal gap
+   * runs across every box (rows, top first), otherwise where a vertical gap does (columns, in the line's direction).
+   * A two-column block is read column by column, not row by row across both. Boxes that overlap with no gap keep
+   * their source order.
+   */
+  function xyOrder(items, rtl) {
+    if (items.length <= 1) return items.slice();
+    var byTop = items.slice().sort(function (a, b) { return a.r.top - b.r.top || a.dom - b.dom; });
+    var bottom = byTop[0].r.bottom, i;
+    for (i = 1; i < byTop.length; i++) {
+      if (byTop[i].r.top >= bottom - 1) return xyOrder(byTop.slice(0, i), rtl).concat(xyOrder(byTop.slice(i), rtl));
+      bottom = Math.max(bottom, byTop[i].r.bottom);
+    }
+    var byLine = items.slice().sort(function (a, b) { return (rtl ? b.r.right - a.r.right : a.r.left - b.r.left) || a.dom - b.dom; });
+    var edge = rtl ? byLine[0].r.left : byLine[0].r.right;
+    for (i = 1; i < byLine.length; i++) {
+      if (rtl ? byLine[i].r.right <= edge + 1 : byLine[i].r.left >= edge - 1) return xyOrder(byLine.slice(0, i), rtl).concat(xyOrder(byLine.slice(i), rtl));
+      edge = rtl ? Math.min(edge, byLine[i].r.left) : Math.max(edge, byLine[i].r.right);
+    }
+    return items.slice().sort(function (a, b) { return a.dom - b.dom; });
+  }
+
+  function readingOrder() {
+    var out = [];
+    var root = document.body || document.documentElement;
+    var all = root.querySelectorAll("*");
+    for (var i = 0; i < all.length && out.length < 20; i++) {
+      var el = all[i], cs = getComputedStyle(el);
+      var flex = /flex/.test(cs.display), grid = /grid/.test(cs.display);
+      if ((!flex && !grid) || !visible(el)) continue;  // an aria-hidden container leaves no children below
+      var kids = [];
+      for (var k = el.firstElementChild; k; k = k.nextElementSibling) {
+        var ks = getComputedStyle(k);
+        if (ks.position === "absolute" || ks.position === "fixed" || !visible(k) || ariaHidden(k)) continue;
+        var text = (k.innerText || "").replace(/\s+/g, " ").trim();
+        var focusables = (k.matches(FOCUSABLE) ? 1 : 0) + k.querySelectorAll(FOCUSABLE).length;
+        kids.push({ el: k, cs: ks, r: k.getBoundingClientRect(), text: text, focusables: focusables, dom: kids.length });
+      }
+      if (kids.length < 2) continue;
+      var why = "";
+      if (flex && /reverse/.test(cs.flexDirection)) why = "flex-direction: " + cs.flexDirection;
+      else if (kids.some(function (c) { return c.cs.order !== "0"; })) why = "order";
+      else if (grid && (/dense/.test(cs.gridAutoFlow) || kids.some(function (c) {
+        return c.cs.gridRowStart !== "auto" || c.cs.gridColumnStart !== "auto";
+      }))) why = /dense/.test(cs.gridAutoFlow) ? "grid-auto-flow: dense" : "grid placement";
+      if (!why) continue;
+      var seen = xyOrder(kids, cs.direction === "rtl");
+      var content = function (c) { return c.text || c.focusables; };
+      var domOrder = kids.filter(content), seenOrder = seen.filter(content);
+      var moved = seenOrder.filter(function (c, idx) { return domOrder[idx] !== c; });
+      if (!moved.length) continue;
+      // Tab goes against what is seen only when the children holding something focusable change their own order.
+      var tabbed = function (c) { return c.focusables > 0; };
+      var domTab = kids.filter(tabbed), seenTab = seen.filter(tabbed);
+      var tabMoved = seenTab.filter(function (c, idx) { return domTab[idx] !== c; });
+      out.push({ selector: selectorOf(el), ref: refOf(el), why: why, children: kids.length, moved: moved.length,
+                 focusables: tabMoved.reduce(function (n, c) { return n + c.focusables; }, 0),
+                 item: sample(moved[0].text || moved[0].el.tagName.toLowerCase()),
+                 seenAt: seenOrder.indexOf(moved[0]) + 1, readAt: domOrder.indexOf(moved[0]) + 1 });
+    }
+    return out;
+  }
+
+  /** A control's look, for telling a primary action from the others: fill, text colour, border, weight, height. */
+  function lookOf(el) {
+    var cs = getComputedStyle(el), r = el.getBoundingClientRect();
+    var fill = rgba(cs.backgroundColor) || [0, 0, 0, 0];
+    var bw = parseFloat(cs.borderTopWidth) || 0, bc = rgba(cs.borderTopColor) || [0, 0, 0, 0];
+    return [fill[3] > 0.1 ? hex(fill) : "none", hex(rgba(cs.color) || [0, 0, 0, 1]),
+            bw > 0 && bc[3] > 0 ? Math.round(bw) + " " + hex(bc) : "no border", cs.fontWeight, Math.round(r.height / 4) * 4].join("|");
+  }
+
+  /**
+   * Facts about the primary action the composition declared (`capture --primary SELECTOR`): found, shown, inside the
+   * first view, not covered by something painted over it, and how many other controls in the first view look the same.
+   */
+  function atelierPrimary(selector) {
+    var els;
+    try { els = document.querySelectorAll(selector); } catch (e) { return { error: "not a valid selector" }; }
+    var el = Array.prototype.find.call(els, visible);
+    if (!el) return { found: els.length, visible: false };
+    var r = el.getBoundingClientRect(), vh = window.innerHeight, vw = document.documentElement.clientWidth;
+    var out = { found: els.length, visible: true, selector: selectorOf(el), ref: refOf(el), top: Math.round(r.top + window.scrollY),
+                height: Math.round(r.height), viewport: vh, text: sample(el.innerText || el.value || el.getAttribute("aria-label") || ""),
+                inFirstView: r.top + window.scrollY < vh && r.bottom + window.scrollY > 0, covered: null, alike: [] };
+    if (out.inFirstView && r.top >= 0 && r.top < vh) {
+      var x = Math.min(vw - 1, Math.max(0, r.left + r.width / 2)), y = Math.min(vh - 1, Math.max(0, r.top + r.height / 2));
+      var top = document.elementFromPoint(x, y);
+      if (top && top !== el && !el.contains(top) && !top.contains(el)) out.covered = selectorOf(top);
+    }
+    var look = lookOf(el);
+    document.querySelectorAll(CONTROL).forEach(function (c) {
+      if (c === el || el.contains(c) || c.contains(el) || !visible(c) || ariaHidden(c)) return;
+      var cr = c.getBoundingClientRect();
+      if (cr.top + window.scrollY >= vh || cr.bottom + window.scrollY <= 0) return;
+      if (lookOf(c) === look && out.alike.length < 8) out.alike.push(sample(c.innerText || c.value || c.getAttribute("aria-label") || selectorOf(c)));
+    });
+    return out;
   }
 
   var FOCUS_PROPS = ["outlineStyle", "outlineWidth", "outlineColor", "boxShadow", "borderTopColor", "borderBottomColor",
@@ -1319,6 +1430,7 @@
     return out;
   }
 
+  window.atelierPrimary = atelierPrimary;
   window.atelierTryonScan = atelierTryonScan;
   window.atelierTryonApply = atelierTryonApply;
   window.atelierFaceAvailable = atelierFaceAvailable;

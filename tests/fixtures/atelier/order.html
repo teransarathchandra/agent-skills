@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Berth booking</title>
+<!-- Reading order and primary action fixture. Planted: a reversed nav of links (Tab against what is seen), a card whose
+     title is moved above its text with `order` (content only), the primary action covered by a fixed banner at 1024 and
+     pushed below the first view at 390, and a second link styled exactly like it. Near misses: grid placement that keeps
+     the source order, `order` on an empty decoration, a reversed row with one child, a reversed but aria-hidden row, a
+     plain row, a reversed list of absolutely positioned children, a row with a child nudged by relative position (no reorder), a two-column grid read column by column, and a news card whose
+     date sits beside its source: content moved (a question), but its two links keep their order, so Tab is not wrong. -->
+<style>
+  body { margin: 0; font: 16px/1.5 Arial, sans-serif; color: #222; background: #fff; }
+  .top { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 16px; padding: 16px 32px; }
+  .hero { padding: 32px; }
+  .cta, .twin { display: inline-block; background: #1d4ed8; color: #fff; padding: 12px 20px; border-radius: 4px; text-decoration: none; font-weight: 700; }
+  .feature { display: flex; flex-direction: column; padding: 0 32px; }
+  .feature .title { order: -1; font-weight: 700; }
+  .layout { display: grid; grid-template-columns: 1fr 1fr; padding: 0 32px; }
+  .layout .wide { grid-column: 1 / -1; }
+  .deco { display: flex; padding: 0 32px; }
+  .deco .flourish { order: -1; width: 24px; height: 24px; background: #ddd; }
+  .solo { display: flex; flex-direction: row-reverse; padding: 0 32px; }
+  .hidden-row { display: flex; flex-direction: row-reverse; padding: 0 32px; }
+  .plain { display: flex; gap: 8px; padding: 0 32px; }
+  .stack { display: flex; flex-direction: row-reverse; position: relative; height: 24px; margin: 0 32px; }
+  .stack span { position: absolute; top: 0; } .stack .one { left: 160px; } .stack .two { left: 0; }
+  .nudge { display: flex; gap: 8px; padding: 0 32px; } .nudge .late { position: relative; left: -260px; }
+  .cols { display: grid; grid-template-areas: "intro links" "socials links"; grid-template-columns: 1fr 1fr; padding: 0 32px; }
+  .cols .intro { grid-area: intro; } .cols .socials { grid-area: socials; } .cols .links { grid-area: links; }
+  .news { display: grid; grid-template-areas: "src date" "title title"; justify-content: start; gap: 0 16px; padding: 0 32px; }
+  .news .src { grid-area: src; } .news .date { grid-area: date; } .news h3 { grid-area: title; margin: 0; }
+  .banner { display: none; }
+  @media (min-width: 600px) and (max-width: 1100px) {
+    .banner { display: block; position: fixed; top: 0; left: 0; right: 0; height: 260px; background: #111; color: #fff; padding: 16px; z-index: 10; }
+  }
+  @media (max-width: 480px) { .hero { padding-top: 900px; } }
+</style>
+</head>
+<body>
+  <nav class="top" id="top"><a href="#a">Berths</a><a href="#b">Tides</a><a href="#c">Rules</a></nav>
+  <div class="banner" id="banner">We use cookies to remember your berth.</div>
+  <section class="hero">
+    <h1>Book a berth</h1>
+    <a class="cta" id="cta" href="#book">Start a booking</a>
+    <a class="twin" href="#more">See the tide table</a>
+  </section>
+  <div class="feature" id="feature"><p class="body">Four berths are free tonight.</p><p class="title">Tonight</p></div>
+  <div class="layout" id="layout"><p class="wide">Harbour notices</p><p>Left column</p><p>Right column</p></div>
+  <div class="deco" id="deco"><p>Ruled and recorded</p><span class="flourish"></span></div>
+  <div class="solo" id="solo"><p>Only child</p></div>
+  <div class="hidden-row" id="hidden-row" aria-hidden="true"><p>One</p><p>Two</p></div>
+  <div class="plain" id="plain"><a href="#x">First</a><a href="#y">Second</a></div>
+  <div class="cols" id="cols"><p class="intro">Your blueprint for a calmer harbour.</p><ul class="socials"><li><a href="#s">Social</a></li></ul><dl class="links"><dt>Office</dt><dd><a href="#l">About</a></dd><dd><a href="#m">Contact</a></dd></dl></div>
+  <article class="news" id="news"><a class="src" href="#src">harbour.example</a><h3><a href="#t">New tide gauges</a></h3><time class="date">6 months ago</time></article>
+  <div class="stack" id="stack"><span class="one">Layer one</span><span class="two">Layer two</span></div>
+  <div class="nudge" id="nudge"><p style="margin-left: 200px">Nudged first</p><p class="late">Nudged second</p></div>
+</body>
+</html>
