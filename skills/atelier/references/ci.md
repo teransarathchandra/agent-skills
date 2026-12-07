@@ -54,6 +54,9 @@ Accessibility is never traded for decoration, so an acceptance of an accessibili
 | overflow (sideways scrolling) | WCAG 1.4.10 |
 | reduced-motion | WCAG 2.3.3 (AAA) |
 | image: missing alt | WCAG 1.1.1 |
+| text-spacing | WCAG 1.4.12 |
+| text-size | Best practice: the reader's text size (WCAG 1.4.4 is met by zoom) |
+| forced-colours | Best practice: contrast themes |
 
 `capture` and `report` still write their evidence, then exit 2, as `check` does: the decisions file is wrong, so fix it before reading the gate. When an accessibility finding is a measurement limit rather than a failure (for example, text the tool measured against the wrong background), say so in the report, and put it in the baseline (below), where it stays visible as known, not decided.
 

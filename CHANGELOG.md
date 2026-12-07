@@ -5,6 +5,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- `atelier` 0.11.0, the page as its readers set it. Design and research: `docs/superpowers/specs/2026-12-07-atelier-user-adaptations.md`; tests: `tests/test_atelier_adapt.py` (a fixture with one planted defect per check beside near misses, a page under a content security policy, and a page with no background); validation: `docs/atelier/VALIDATION.md`.
+  - `capture --adapt` loads the widest and narrowest widths again under each reader setting and reports what it newly breaks:
+    - WCAG 1.4.12 text spacing (`text-spacing`);
+    - the browser's own text size doubled through the DevTools protocol (`text-size`), plus the share of text set in px that ignores it;
+    - light and dark contrast themes (`forced-colours`): buttons and fields whose only edge was a fill or shadow, and SVG icons that keep a colour the theme cannot see.
+  - Text cut off by a box that hides overflow (both axes), text overlapping other text, and sideways scrolling are new measurements in measure.js (`atelierAdaptProbe`, `atelierForcedSnapshot`, `atelierForcedCheck`).
+  - Each setting is measured before, with and after; a change still there once the setting is removed is left out and counted, so moving content is never blamed on the reader. Text spacing is applied as a constructed stylesheet, so a content security policy cannot refuse it; text a style attribute holds with !important is named, and any other text the sheet could not reach is counted as not tested.
+  - Captures `1440-text-spacing.png`, `-text-size.png`, `-contrast-light.png` and `-contrast-dark.png`; a "User adaptations" table in evidence.md. The findings cannot be accepted. Without `--adapt` nothing changes.
 - `atelier` 0.10.0, the contract a product already keeps. Design and research: `docs/superpowers/specs/2026-12-07-atelier-infer-contract.md`; tests: `tests/test_atelier_infer.py`; validation: `docs/atelier/VALIDATION.md`.
   - `atelier.py infer` reads a survey, capture folders or evidence.json files (no browser) and writes the design system the product repeats as a valid direction contract: role and extra colours (by their `:root` token when every route defines one), faces, type-size and button-style budgets, spacing base, radii, shadow and motion stances, accent budget, and dark-scheme colours.
   - A value is kept when it repeats, on two routes or more than once on one; the rest are named as outliers with their routes and widths. `avoid` and `embrace` are never inferred.

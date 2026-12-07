@@ -18,6 +18,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Cross-project ledger
 - Drift from DESIGN.md
 - States
+- User adaptations
 - Where a value comes from
 - Accepted findings and the CI gate
 - The run dossier
@@ -29,7 +30,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 ```bash
 python <skill>/scripts/atelier.py capture <url-or-html-file> --out review/pass1 \
   --state "390:menu=click:button[aria-controls=nav]" --state "1440:cta=hover:a.primary" \
-  [--states review/states.json] [--pseudo-locale] [--compare review/pass0/evidence.json] \
+  [--states review/states.json] [--pseudo-locale] [--adapt] [--compare review/pass0/evidence.json] \
   [--direction review/directions.json] [--references review/references/*/evidence.json] [--vision] \
   [--scheme dark [--dark-class dark]] [--storage-state auth.json] [--accepted review/accepted.json]
 ```
@@ -38,6 +39,7 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 
 - Each state is measured as well as captured ([states.md](states.md)). States that need more than one action (fill and submit a form, open a submenu, press a shortcut), and loading, empty and error states, go in a `--states` file ([states.md](states.md#states-with-steps)).
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
+- `--adapt` recaptures the widest and narrowest widths the way readers set their own browsers: WCAG text spacing, the browser's text size doubled, and light and dark contrast themes. Only what each setting breaks is reported ([User adaptations](#user-adaptations)).
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
 - `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
@@ -78,6 +80,9 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 | off-token | Rendered colours more than a just-noticeable difference (OKLab ΔE 0.02) from every colour custom property on `:root`; browser-default colours are named as such | Skipped, and says so, when the page has no colour tokens (Tailwind 3, inline styles) |
 | reduced-motion | Animations with no `prefers-reduced-motion` rule in readable stylesheets | Cross-origin stylesheets cannot be read (their custom properties are still read from the computed style, for off-token) |
 | hidden-after-load, overlay, measure | Text still invisible after scroll and settle (a broken reveal); a fixed element covering a quarter of the viewport (cookie banner, sticky bar); lines over 90 characters | Heuristics; all uncertain |
+| text-spacing | With WCAG 1.4.12's spacing applied (line height 1.5, letters 0.12em, words 0.16em, paragraphs 2em): text newly cut off by a box that hides overflow, text newly overlapping other text, the page newly scrolling sideways; text whose style attribute holds its line, letter, word or paragraph spacing with !important | `--adapt` only. Text a layered or inline !important keeps from the test spacing is counted as not tested. Scroll containers, fixed or sticky elements and text hidden behind an opaque layer are not judged. Widest and narrowest widths |
+| text-size | The same, with the browser's text size doubled (16 to 32px, the reader's own setting); and, uncertain, the share of text that kept its size because it is set in px | `--adapt` only. Zoom still works, so a px size meets WCAG 1.4.4; it ignores the reader's setting |
+| forced-colours | In light and dark contrast themes (forced colours): a button or field whose only boundary was a fill or shadow and now has none; an SVG icon that keeps its own colour at under 3:1 on the theme's background | `--adapt` only. Text links are not judged: the theme colours them as links. Inline SVG only (an aria-hidden one outside a control is decoration); icon fonts and images are not. Chromium's two emulated palettes, not every Windows theme: an icon's ratio holds against that canvas only |
 | runtime | Console errors, page errors, HTTP 4xx and 5xx | A failed request is listed by scheme, host and path: its query can carry a token or what a form sent |
 
 ## Pattern questions
@@ -148,6 +153,17 @@ When refining a page whose direction is recorded, capture it before changing any
 
 Menus, dialogs, hover, focus, validation errors, and loading, empty and error states are measured as well as captured; what each reports and how to write the states file is in [states.md](states.md).
 
+## User adaptations
+
+Readers change their browsers: more space between letters and lines (people with dyslexia or low vision), a larger default text size, a contrast theme (Windows "Contrast themes", forced colours). The page must still work. `capture --adapt` (all three) or `--adapt spacing text contrast` (any of them) loads the widest and narrowest widths again and, on that page:
+
+1. measures text that is cut off or overlapping, and each text element's size;
+2. applies the setting: WCAG 1.4.12's test values as a constructed stylesheet, which a content security policy cannot refuse; the browser's default text size at 32px instead of 16 (the DevTools protocol's `Page.setFontSizes`, the same setting a reader changes); forced colours, light and then dark;
+3. measures again and captures `1440-text-spacing.png`, `1440-text-size.png`, `1440-contrast-light.png`, `1440-contrast-dark.png`;
+4. removes the setting and measures once more. A finding must be there with the setting and gone both before and after it, so content that moves on its own is never blamed on the reader; anything left out is counted in the summary.
+
+evidence.md lists the findings with the rest and a "User adaptations" table per setting and width. They are accessibility findings: they cannot be accepted (ci.md). A `text-size` share of px text is uncertain and never fails the gate; set type in rem (typography.md). For a lost boundary, a transparent border or outline becomes visible in a contrast theme; for an icon, draw it with `currentColor` or give it a system colour under `@media (forced-colors: active)`.
+
 ## Where a value comes from
 
 For a corner radius, a shadow (box, text or drop), and a colour finding (contrast, off-token, off-palette text, fill or border), capture asks the browser which declaration won on the measured element, at that width or in that state. evidence.md's "Set by" column then names:
@@ -199,4 +215,4 @@ On `/atelier` with an existing `review/STATE.md`, read it and the files it names
 
 ## Other browser tools
 
-When Python Playwright is not available but `/browse`, `playwright-cli` or a Playwright MCP can run JavaScript: capture as usual, then at each width evaluate the contents of `scripts/measure.js` followed by `atelierMeasure()`, save each result as `measure-<width>.json`, and run `python <skill>/scripts/atelier.py report review/pass1/measure-*.json --out review/pass1` (with `--direction` and `--references` as for capture). This gives the same evidence.md without the keyboard probe, pseudo-locale and vision passes; say so in the report. If no tool can run JavaScript, contrast is "not measured", as critique.md describes.
+When Python Playwright is not available but `/browse`, `playwright-cli` or a Playwright MCP can run JavaScript: capture as usual, then at each width evaluate the contents of `scripts/measure.js` followed by `atelierMeasure()`, save each result as `measure-<width>.json`, and run `python <skill>/scripts/atelier.py report review/pass1/measure-*.json --out review/pass1` (with `--direction` and `--references` as for capture). This gives the same evidence.md without the keyboard probe, pseudo-locale, adaptation and vision passes; say so in the report. If no tool can run JavaScript, contrast is "not measured", as critique.md describes.

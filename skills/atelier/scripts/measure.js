@@ -5,6 +5,10 @@
  *   atelierMeasure()        -> facts about the page as rendered at the current viewport (JSON-safe object)
  *   atelierFocusSnapshot()  -> record the resting style of every focusable element (call before tabbing)
  *   atelierFocusCheck()     -> after a Tab press: did the focused element visibly change?
+ *   atelierAdaptProbe()     -> text cut off or overlapping, and each text element's size; call before and after
+ *                              changing a reader setting (text spacing, text size) and compare
+ *   atelierForcedSnapshot() -> before a contrast theme: the controls with a boundary and the coloured icons
+ *   atelierForcedCheck()    -> in a contrast theme (forced colours): controls left without a boundary, icons it cannot see
  *
  * It reports facts, not verdicts. atelier.py turns them into evidence.md; any other tool can read the JSON.
  * Colours are normalised to sRGB rgba through a canvas, so oklch(), lab() and color() values are measured too.
@@ -146,7 +150,7 @@
    * ancestor path with every background and every group opacity. {unmeasurable: reason} when an image or
    * gradient can show through.
    */
-  function backdrop(el, fg) {
+  function backdrop(el, fg, canvasColour) {
     var path = [];
     for (var node = el; node && node.nodeType === 1; node = node.parentElement) path.push(node);
     var opaqueSeen = false, faded = false;
@@ -169,7 +173,17 @@
       if (o < 1) res = { bg: mix(res.bg, canvas, o), fg: res.fg ? mix(res.fg, canvas, o) : null };
       return res;
     }
-    return paint(path.length - 1, [255, 255, 255, 1]);
+    return paint(path.length - 1, canvasColour || [255, 255, 255, 1]);
+  }
+
+  /** The colour the browser paints behind a page with no background: white, or the contrast theme's Canvas. */
+  function systemCanvas() {
+    var d = document.createElement("div");
+    d.style.cssText = "position:absolute;width:0;height:0;background:Canvas";
+    (document.body || document.documentElement).appendChild(d);
+    var c = rgba(getComputedStyle(d).backgroundColor);
+    d.remove();
+    return c && c[3] > 0 ? c : [255, 255, 255, 1];
   }
 
   function textElements() {
@@ -811,6 +825,242 @@
     return changed;
   }
 
+  // ---- user adaptations: the page as its readers set it (text spacing, text size, contrast themes) ----------------
+
+  function pinned(el) {
+    for (; el && el.nodeType === 1; el = el.parentElement) {
+      var p = getComputedStyle(el).position;
+      if (p === "fixed" || p === "sticky") return true;
+    }
+    return false;
+  }
+
+  function lineRects(el) {
+    var out = [], range = document.createRange();
+    for (var c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 3 || !/\S/.test(c.nodeValue)) continue;
+      range.selectNodeContents(c);
+      var rs = range.getClientRects();
+      for (var i = 0; i < rs.length; i++) if (rs[i].width > 1 && rs[i].height > 1) out.push(rs[i]);
+    }
+    return out;
+  }
+
+  /**
+   * Text a reader cannot read in full: cut off by an ancestor that hides overflow (a scroll container is fine, the
+   * reader can scroll), or overlapping other text. Plus each text element's size, so a second call after the reader's
+   * setting changed can say which text grew. The text elements are kept from the first call, so both calls see the
+   * same elements in the same order; call atelierAdaptProbe(true) to start a new list.
+   */
+  function atelierAdaptProbe(fresh) {
+    restore = null;
+    if (fresh || !window.__atelierLeaves) {
+      window.__atelierLeaves = textElements().filter(function (el) {
+        return visible(el) && !ariaHidden(el) && !screenReaderOnly(el) && !textOutOfBox(el);
+      });
+    }
+    var leaves = window.__atelierLeaves;
+    var out = { sizes: [], chars: [], cut: [], overlaps: [], overflow: null };
+    var lines = [];
+    leaves.forEach(function (el, i) {
+      var text = ownText(el);
+      out.chars.push(text.length);
+      out.sizes.push(el.isConnected ? parseFloat(getComputedStyle(el).fontSize) || 0 : 0);
+      if (!el.isConnected || !visible(el)) return;
+      var rects = lineRects(el);
+      if (!rects.length) return;
+      // Per axis, the nearest ancestor that clips: text past its padding box is lost to the reader. A scroll container
+      // keeps that axis reachable, so the axis is settled there. Every clipping ancestor also trims what the reader sees.
+      var view = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, doneX = false, doneY = false, worst = null;
+      for (var a = el, depth = 0; a && a !== document.body && depth < 10; a = a.parentElement, depth++) {
+        var cs = getComputedStyle(a);
+        if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+        var b = a.getBoundingClientRect();
+        var left = b.left + a.clientLeft, top = b.top + a.clientTop, right = left + a.clientWidth, bottom = top + a.clientHeight;
+        view = { left: Math.max(view.left, left), top: Math.max(view.top, top), right: Math.min(view.right, right), bottom: Math.min(view.bottom, bottom) };
+        var hx = !doneX && cs.overflowX !== "visible", hy = !doneY && cs.overflowY !== "visible";
+        if (hx) doneX = true;
+        if (hy) doneY = true;
+        hx = hx && (cs.overflowX === "hidden" || cs.overflowX === "clip"); // scroll or auto: a scroll away
+        hy = hy && (cs.overflowY === "hidden" || cs.overflowY === "clip");
+        var lost = 0;
+        rects.forEach(function (r) {
+          if (hy) lost = Math.max(lost, r.bottom - bottom, top - r.top);
+          if (hx) lost = Math.max(lost, r.right - right, left - r.left);
+        });
+        if (lost > 2 && (!worst || lost > worst.lost)) worst = { lost: lost, a: a, cs: cs };
+      }
+      if (worst && out.cut.length < 40) {
+        out.cut.push({ i: i, selector: selectorOf(el), text: sample(text), lost: Math.round(worst.lost), by: worst.a === el ? "itself" : selectorOf(worst.a),
+                       ellipsis: worst.cs.textOverflow === "ellipsis" || (worst.cs.webkitLineClamp && worst.cs.webkitLineClamp !== "none") });
+      }
+      if (!pinned(el)) rects.forEach(function (r) {
+        var l = { i: i, top: Math.max(r.top, view.top), bottom: Math.min(r.bottom, view.bottom), left: Math.max(r.left, view.left), right: Math.min(r.right, view.right),
+                  sy: window.scrollY, sx: window.scrollX };
+        if (l.bottom - l.top > 1 && l.right - l.left > 1) lines.push(l); // only what the reader can see can overlap
+      });
+    });
+    // Lines of different elements that cross: a sweep down the page, so only lines that share height are compared.
+    lines.sort(function (p, q) { return p.top - q.top; });
+    var seen = Object.create(null);
+    for (var x = 0; x < lines.length && out.overlaps.length < 40; x++) {
+      var p = lines[x];
+      for (var y = x + 1; y < lines.length && lines[y].top < p.bottom; y++) {
+        var q = lines[y];
+        if (q.i === p.i) continue;
+        var w = Math.min(p.right, q.right) - Math.max(p.left, q.left);
+        var h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+        if (w <= 2 || h < 0.25 * Math.min(p.bottom - p.top, q.bottom - q.top)) continue;
+        var A = leaves[p.i], B = leaves[q.i];
+        if (A.contains(B) || B.contains(A)) continue;
+        var cx = (Math.max(p.left, q.left) + Math.min(p.right, q.right)) / 2 + p.sx;
+        var cy = (Math.max(p.top, q.top) + Math.min(p.bottom, q.bottom)) / 2 + p.sy;
+        if (!seenTogether(A, B, cx, cy)) continue;
+        var key = Math.min(p.i, q.i) + "|" + Math.max(p.i, q.i);
+        if (seen[key]) continue;
+        seen[key] = true;
+        out.overlaps.push({ ia: Math.min(p.i, q.i), ib: Math.max(p.i, q.i), a: selectorOf(A), b: selectorOf(B), aText: sample(ownText(A)), bText: sample(ownText(B)) });
+        if (out.overlaps.length >= 40) break;
+      }
+    }
+    var de = document.documentElement;
+    if (de.scrollWidth > window.innerWidth + 1) out.overflow = { scrollWidth: de.scrollWidth };
+    if (restore) window.scrollTo(restore[0], restore[1]);
+    return out;
+  }
+
+  var restore = null;
+
+  /**
+   * Whether WCAG's spacing took on each text element: at least 0.12em letters, 0.16em words, 1.5 lines, and 2em after
+   * each paragraph. An author's
+   * !important in a style attribute (or a cascade layer) outranks the test sheet. In a style attribute the reader cannot
+   * change it either, so it is named; the rest is counted as not tested.
+   */
+  function atelierSpacingHeld() {
+    var out = { held: 0, inline: [] };
+    var els = new Set(window.__atelierLeaves || []);
+    document.querySelectorAll("p").forEach(function (p) { els.add(p); }); // a paragraph of links is no leaf, yet has a margin
+    els.forEach(function (el) {
+      if (!el.isConnected || !visible(el)) return;
+      var cs = getComputedStyle(el), fs = parseFloat(cs.fontSize) || 0;
+      if (!fs) return;
+      var ls = parseFloat(cs.letterSpacing) || 0, ws = parseFloat(cs.wordSpacing) || 0, lh = parseFloat(cs.lineHeight);
+      var para = el.tagName !== "P" || parseFloat(cs.marginBottom) >= 2 * fs - 0.5;
+      if (para && ls >= 0.12 * fs - 0.5 && ws >= 0.16 * fs - 0.5 && lh >= 1.5 * fs - 0.5) return;
+      var inline = ["line-height", "letter-spacing", "word-spacing", "margin-bottom", "margin-block-end"].some(function (p) { return el.style.getPropertyPriority(p) === "important"; });
+      if (!inline) out.held++;
+      else if (out.inline.length < 40) out.inline.push({ selector: selectorOf(el), text: sample(ownText(el)) });
+    });
+    return out;
+  }
+
+  /**
+   * Whether a reader sees both texts where their lines cross: what paints at that point, top first, must reach both
+   * with nothing opaque between them. A card stacked over another hides the one below; that is not text on text.
+   */
+  function seenTogether(A, B, x, y) {
+    if (!restore) restore = [window.scrollX, window.scrollY];
+    window.scrollTo(Math.max(0, x - window.innerWidth / 2), Math.max(0, y - window.innerHeight / 2));
+    var stack = document.elementsFromPoint(x - window.scrollX, y - window.scrollY);
+    var ia = -1, ib = -1;
+    for (var k = 0; k < stack.length; k++) {
+      if (ia < 0 && (stack[k] === A || A.contains(stack[k]))) ia = k;
+      if (ib < 0 && (stack[k] === B || B.contains(stack[k]))) ib = k;
+    }
+    // The stack leaves out pointer-events: none. Such text is still painted: without the stack, report the overlap.
+    if ((ia < 0 && getComputedStyle(A).pointerEvents === "none") || (ib < 0 && getComputedStyle(B).pointerEvents === "none")) return true;
+    if (ia < 0 || ib < 0) return false; // one of them is not painted there at all
+    var low = ia > ib ? A : B;
+    for (var j = Math.min(ia, ib); j < Math.max(ia, ib); j++) {
+      var e = stack[j];
+      if (e.contains(low)) continue; // an ancestor of the lower text paints behind it
+      var bg = rgba(getComputedStyle(e).backgroundColor);
+      if ((bg && bg[3] >= 0.9) || /^(IMG|VIDEO|CANVAS|IFRAME)$/.test(e.tagName)) return false;
+    }
+    return true;
+  }
+
+  // Links are left out: a contrast theme colours them with its own link colour, so a link keeps its affordance.
+  var CONTROLS = 'button, [role="button"]:not(a), [role="tab"], [role="switch"], select, textarea, ' +
+    'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"])';
+
+  function edged(cs) {
+    var sides = ["Top", "Right", "Bottom", "Left"];
+    for (var i = 0; i < sides.length; i++) {
+      var c = rgba(cs["border" + sides[i] + "Color"]);
+      if (parseFloat(cs["border" + sides[i] + "Width"]) > 0 && cs["border" + sides[i] + "Style"] !== "none" && c && c[3] > 0) return true;
+    }
+    var o = rgba(cs.outlineColor);
+    return cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 && !!o && o[3] > 0;
+  }
+
+  function filled(el, canvasColour) {
+    // A fill that differs from what lies behind the control: its own boundary in the author's colours.
+    var own = backdrop(el, null, canvasColour), behind = el.parentElement ? backdrop(el.parentElement, null, canvasColour) : { bg: canvasColour || [255, 255, 255, 1] };
+    if (own.unmeasurable || behind.unmeasurable) return false;
+    return ratio(own.bg, behind.bg) >= 1.1;
+  }
+
+  function paintOf(svg) {
+    var shape = svg.querySelector("path, circle, rect, polygon, ellipse, line, polyline, use, text");
+    if (!shape) return null;
+    var cs = getComputedStyle(shape);
+    var c = cs.fill && cs.fill !== "none" ? rgba(cs.fill) : rgba(cs.stroke);
+    return c && c[3] > 0 ? c : null;
+  }
+
+  /** Before a contrast theme: which controls show a boundary, and how (a fill or shadow, or a border). */
+  function atelierForcedSnapshot() {
+    var controls = [], icons = [];
+    document.querySelectorAll(CONTROLS).forEach(function (el) {
+      if (!visible(el) || ariaHidden(el)) return;
+      var cs = getComputedStyle(el);
+      var shadow = cs.boxShadow && cs.boxShadow !== "none";
+      var fill = filled(el);
+      if (fill || shadow || edged(cs)) controls.push(el);
+    });
+    document.querySelectorAll("svg").forEach(function (svg) {
+      // An icon inside a control is often aria-hidden and still the only thing a sighted reader sees there; an aria-hidden
+      // graphic elsewhere is decoration, and losing it loses nothing.
+      if (svg.ownerSVGElement || !visible(svg)) return;
+      if (ariaHidden(svg) && !svg.closest('a, button, [role="button"], [role="tab"], [role="switch"], label')) return;
+      var r = svg.getBoundingClientRect();
+      if (Math.max(r.width, r.height) < 8 || Math.min(r.width, r.height) < 4 || r.width > 128 || r.height > 128) return; // icons, not illustrations
+      if (paintOf(svg)) icons.push(svg);
+    });
+    window.__atelierForced = { controls: controls, icons: icons };
+    return { controls: controls.length, icons: icons.length };
+  }
+
+  /** In a contrast theme (forced colours): controls left with no boundary, and icons that kept a colour the theme cannot see. */
+  function atelierForcedCheck() {
+    var snap = window.__atelierForced || { controls: [], icons: [] };
+    var out = { active: matchMedia("(forced-colors: active)").matches, boundaries: [], icons: [], canvas: null };
+    var canvasColour = systemCanvas();
+    out.canvas = hex(canvasColour);
+    snap.controls.forEach(function (el) {
+      if (!el.isConnected || !visible(el) || out.boundaries.length >= 40) return;
+      var cs = getComputedStyle(el);
+      if (edged(cs) || filled(el, canvasColour)) return;
+      out.boundaries.push({ selector: selectorOf(el), tag: el.tagName.toLowerCase(), text: sample(el.textContent || el.value || el.getAttribute("aria-label") || "") });
+    });
+    snap.icons.forEach(function (svg) {
+      if (!svg.isConnected || !visible(svg) || out.icons.length >= 40) return;
+      var c = paintOf(svg), behind = backdrop(svg, null, canvasColour);
+      if (!c || behind.unmeasurable) return;
+      var seen = over(c, behind.bg);
+      var r = ratio(seen, behind.bg);
+      if (r < 3) out.icons.push({ selector: selectorOf(svg), colour: hex(seen), bg: hex(behind.bg), ratio: r,
+                                  label: sample(svg.getAttribute("aria-label") || (svg.closest("button, a") || {}).textContent || "") });
+    });
+    return out;
+  }
+
+  window.atelierAdaptProbe = atelierAdaptProbe;
+  window.atelierSpacingHeld = atelierSpacingHeld;
+  window.atelierForcedSnapshot = atelierForcedSnapshot;
+  window.atelierForcedCheck = atelierForcedCheck;
   window.atelierMeasure = atelierMeasure;
   window.atelierPseudoLocalize = atelierPseudoLocalize;
   window.atelierFocusSnapshot = atelierFocusSnapshot;
