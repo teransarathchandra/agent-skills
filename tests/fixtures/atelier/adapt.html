@@ -24,6 +24,12 @@
   .under { margin: 0; }
   .cover { position: absolute; left: 0; right: 0; top: 46px; bottom: 0; background: #e8e1d0; padding: 4px; }
   .deco path { fill: #fff6c2; }
+  /* Two cards that share a selector: the first is cut before any setting, the second only by the spacing (planted). */
+  .twin { height: 1.6rem; width: 15rem; overflow: hidden; line-height: 1.4; margin-bottom: 1rem; }
+  /* An author !important with two classes' specificity: the test sheet, at three ids', still applies. */
+  .firm.firm { letter-spacing: 0 !important; }
+  /* A layered !important outranks any unlayered rule: not tested, and counted. */
+  @layer base { .layered { word-spacing: 0 !important; } }
   /* Planted: px sizes ignore the reader's text size. */
   .legal { font-size: 12px; line-height: 1.5; }
   /* Planted: a toolbar that cannot wrap fits at 390 only until its text needs more room. */
@@ -49,6 +55,11 @@
   <div class="frame"><div class="frame-scroll" id="framed">Slipway bookings open a week ahead.</div></div>
   <div class="stack"><p class="under" id="under">Moorings are let for the season with a deposit held.</p><div class="cover" id="cover">Season holders</div></div>
   <svg class="deco" aria-hidden="true" width="24" height="24"><path d="M0 0h24v24H0z"/></svg>
+  <div class="twin">Berths on the north pontoon are reserved for visiting yachts over twelve metres all season.</div>
+  <div class="twin">Visitors pay at the office.</div>
+  <p class="firm">Fuel is sold at the quay.</p>
+  <p class="layered">Water is free on every berth.</p>
+  <p class="tight" style="line-height: 1.1 !important">Showers close at nine.</p>
   <div class="already" id="already">A long berth name that is always shortened</div>
   <div class="row">
     <div class="btn fill" role="button" tabindex="0" id="book">Book</div>

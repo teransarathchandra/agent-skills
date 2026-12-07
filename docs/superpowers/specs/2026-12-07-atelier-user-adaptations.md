@@ -17,7 +17,7 @@ The design decisions that break these are atelier's decisions: a fixed-height ca
 | Tool | What it does | Gap |
 |---|---|---|
 | WCAG 1.4.12 Understanding document and the text-spacing bookmarklet (w3.org/WAI/WCAG22/Understanding/text-spacing; Steve Faulkner's bookmarklet) | The test values and a bookmarklet that applies them | Manual: apply, then look for anything cut off |
-| axe-core, Lighthouse | Automated rule checks | Neither applies text spacing, a text size or forced colours, so they measure none of this |
+| axe-core's `avoid-inline-spacing` (dequeuniversity.com/rules/axe/4.10/avoid-inline-spacing) and the W3C ACT rules on !important spacing in style attributes (w3.org/WAI/standards-guidelines/act/rules/78fd32) | Flag one precondition of 1.4.12: spacing a style attribute holds with !important | Neither applies the spacing, a text size or forced colours, so the breakage itself goes unmeasured; the ACT rule notes that a page can pass and still fail 1.4.12 |
 | Chrome DevTools rendering panel (developer.chrome.com/docs/devtools/rendering/emulate-css) | Emulates `forced-colors: active` | One page, by eye; nothing says what broke |
 | WCAG 1.4.4 Understanding and the US Access Board baseline 22 | Resize text 200%, "an evaluation of visual content after text has been resized" | Treated as manual; met by zoom, so px text passes even when it ignores the reader's setting |
 | MDN and Microsoft's forced-colours guidance (developer.mozilla.org, `forced-colors`; blogs.windows.com, 2020-09-17) | Explains the failures: box shadows forced to none, backgrounds replaced, SVG fill not adjusted | Guidance, not measurement |
@@ -46,7 +46,10 @@ The probes behind this spec, in Chromium through Playwright:
 | These checks cannot be accepted | **Built** | text-spacing is WCAG 1.4.12; the other two are accessibility in practice |
 | Scroll containers and fixed or sticky elements are not judged; each line is trimmed to what clipping ancestors show | **Built** | A reader can scroll to the rest; a fixed header overlaps text by design; text a box clips cannot overlap anything (13 false overlaps on MDN before this) |
 | Overlaps judged by what paints at the crossing point (`elementsFromPoint`): nothing opaque may lie between the two texts | **Built** | A card stacked over another hides the text below; react.dev's 13 overlaps were all such cards. Text with `pointer-events: none` is missing from that stack, so it is reported without the check |
+| Elements compared by their place in the probe's list, not by selector | **Built** | Selectors are labels: two cards share `div.card`, and one already cut would hide the other cut only by the setting |
+| Whether the spacing took: each text element's computed spacing against WCAG's minimums. A style attribute's !important is a finding (what axe's rule flags, here measured); a layered !important is counted as not tested. The sheet matches with three ids' specificity (`:is(#_#_#_, *)`) | **Built** | An unapplied sheet measures nothing and would pass the page. A reader's own stylesheet beats an author's !important; an author-level sheet can only come near it |
 | An aria-hidden SVG outside any control is decoration and not judged | **Built** | Losing it loses nothing; an icon in a button is checked whatever its aria-hidden |
+| Real Windows contrast themes (Aquatic, Desert, Night sky) | Not built | Chromium emulates two palettes; the system colours of the others need Windows itself |
 | Full-page zoom to 200% and 400% | Not built | It is reflow, which `--widths 320` or 390 already measures |
 | `prefers-contrast: more` and `prefers-reduced-transparency` | Deferred | Few sites respond to them; there is nothing to measure unless the site opts in |
 | Icon fonts and CSS background images in contrast themes | Deferred | An icon font's glyph is text and is forced like text; background images need pixel sampling |
@@ -56,7 +59,8 @@ The probes behind this spec, in Chromium through Playwright:
 
 - [x] A fixture plants one defect per check. Text spacing cuts a fixed-height card and pushes a non-wrapping toolbar sideways at 390. The doubled text size also overlaps a fixed-height teaser with the next block and leaves the px legal text at its size. A div button loses its boundary, a dark icon vanishes on black and a yellow icon on white. Each is found, at the right widths, and nothing else is.
 - [x] Near misses stay clean: a box already truncated before the setting, a scroll container (alone and inside a box that hides overflow), a card stacked over text, a decorative graphic, a transparent-border button, a bordered button, a `currentColor` icon, a filled link, and a white icon on a page with no background in the dark theme.
-- [x] Text spacing applies under a content security policy that refuses inline styles.
+- [x] Text spacing applies under a content security policy that refuses inline styles, and over an author !important of two classes. An inline !important is a finding; a layered one is counted as not tested.
+- [x] Two cards with one selector: the one cut only by the setting is found.
 - [x] Without `--adapt` the evidence is unchanged.
 - [x] A theme that did not apply is said, never silently passed. A run that failed is a row, not a finding.
 - [x] Content still changed after the setting is removed is left out and counted.

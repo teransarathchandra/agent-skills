@@ -1272,7 +1272,7 @@ def adaptation_findings(adapt: Dict, width: int) -> Tuple[List[Dict], List[Dict]
     base = adapt.get("base")
     if not base:
         return findings, [{"adaptation": a, "width": width, "applied": False, "new": 0, "note": "not run (see the runtime findings)"}
-                          for a in ADAPTATIONS if a in adapt or not adapt]
+                          for a in ADAPTATIONS if a in adapt.get("requested", ADAPTATIONS)]
     for mode, label in (("spacing", "with WCAG text spacing"), ("text", "with the browser's text size doubled")):
         m = adapt.get(mode)
         if m is None:
@@ -1280,17 +1280,23 @@ def adaptation_findings(adapt: Dict, width: int) -> Tuple[List[Dict], List[Dict]
         # The setting's own effect: there with it, gone before it and gone again once it is removed. Anything still
         # there after (content that moves on its own, a late load) is not the setting's, so it is left out and counted.
         undone = adapt.get(f"{mode}-undone") or {"cut": [], "overlaps": [], "overflow": None}
-        cut0 = {c["selector"] for c in base["cut"] + undone["cut"]}
-        over0 = {(o["a"], o["b"]) for o in base["overlaps"] + undone["overlaps"]}
-        unsettled = len({c["selector"] for c in undone["cut"]} - {c["selector"] for c in base["cut"]}) +             len({(o["a"], o["b"]) for o in undone["overlaps"]} - {(o["a"], o["b"]) for o in base["overlaps"]})
+        # Compared by element (its index in the probe's list), not by selector: two cards can share one.
+        def cid(c): return c.get("i", c["selector"])
+        def oid(o): return (o.get("ia", o["a"]), o.get("ib", o["b"]))
+        cut0 = {cid(c) for c in base["cut"] + undone["cut"]}
+        over0 = {oid(o) for o in base["overlaps"] + undone["overlaps"]}
+        unsettled = len({cid(c) for c in undone["cut"]} - {cid(c) for c in base["cut"]}) \
+            + len({oid(o) for o in undone["overlaps"]} - {oid(o) for o in base["overlaps"]})
+        cuts = [c for c in m["cut"] if cid(c) not in cut0]
+        overs = [o for o in m["overlaps"] if oid(o) not in over0]
         new: List[Dict] = []
-        for c in [c for c in m["cut"] if c["selector"] not in cut0][:ADAPT_CAP]:
+        for c in cuts[:ADAPT_CAP]:
             what = (f"{label}, text is cut off: {c['lost']}px of \"{c['text']}\" hidden by "
                     + ("its own box" if c["by"] == "itself" else f"`{c['by']}`") + " (overflow hidden)"
                     + ("; it truncates with an ellipsis or line clamp, so the rest is lost" if c.get("ellipsis") else ""))
             new.append(_finding("text-spacing", "measured", width, what, c["selector"], key=f"text-spacing|cut|{c['selector']}") if mode == "spacing"
                        else _finding("text-size", "measured", width, what, c["selector"], key=f"text-size|cut|{c['selector']}"))
-        for o in [o for o in m["overlaps"] if (o["a"], o["b"]) not in over0][:ADAPT_CAP]:
+        for o in overs[:ADAPT_CAP]:
             what = f"{label}, text overlaps other text: \"{o['aText']}\" and \"{o['bText']}\" (`{o['b']}`)"
             new.append(_finding("text-spacing", "measured", width, what, o["a"], key=f"text-spacing|overlap|{o['a']}|{o['b']}") if mode == "spacing"
                        else _finding("text-size", "measured", width, what, o["a"], key=f"text-size|overlap|{o['a']}|{o['b']}"))
@@ -1299,6 +1305,15 @@ def adaptation_findings(adapt: Dict, width: int) -> Tuple[List[Dict], List[Dict]
             new.append(_finding("text-spacing", "measured", width, what, "page", key=f"text-spacing|overflow|{width}") if mode == "spacing"
                        else _finding("text-size", "measured", width, what, "page", key=f"text-size|overflow|{width}"))
         note = ""
+        held = adapt.get("spacing-held") if mode == "spacing" else None
+        if held:
+            for h in held["inline"][:ADAPT_CAP]:
+                new.append(_finding("text-spacing", "measured", width,
+                                    f"\"{h['text']}\" keeps its own spacing: an !important line height, letter or word spacing in its "
+                                    "style attribute outranks the reader's; drop the !important", h["selector"],
+                                    key=f"text-spacing|fixed|{h['selector']}"))
+            if held["held"]:
+                note = f"not tested on {held['held']} element(s): an !important in the page's own CSS outranks the test spacing"
         if mode == "text":
             total = fixed = 0
             for before, after, chars in zip(base["sizes"], m["sizes"], base["chars"]):
@@ -1313,8 +1328,8 @@ def adaptation_findings(adapt: Dict, width: int) -> Tuple[List[Dict], List[Dict]
                                     "sizes set in px, or a px size on the root, ignore the reader's setting (zoom still works); "
                                     "set type in rem", "fonts", key="text-size|fixed"))
         findings += new
-        n_all = len([c for c in m["cut"] if c["selector"] not in cut0]) + len([o for o in m["overlaps"] if (o["a"], o["b"]) not in over0]) \
-            + bool(m.get("overflow") and not base.get("overflow") and not undone.get("overflow"))
+        n_all = len(cuts) + len(overs) + bool(m.get("overflow") and not base.get("overflow") and not undone.get("overflow")) \
+            + (len(held["inline"]) if held else 0)
         if unsettled:
             note = "; ".join(x for x in (note, f"{unsettled} change(s) that stayed after the setting was removed left out (moving content?)") if x)
         rows.append({"adaptation": mode, "width": width, "applied": True, "new": n_all, "note": note})
@@ -2444,9 +2459,11 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
 
 # User adaptations: settings readers change in their own browser. WCAG 1.4.12's test values, as the W3C's Understanding
 # document and the text-spacing bookmarklet set them; adopted as a constructed sheet, which a page's CSP cannot refuse.
+# A reader's own stylesheet outranks the author's !important; `:is(#_#_#_, *)` matches everything with three ids'
+# specificity, the nearest an author-level sheet gets to that.
 ADAPTATIONS = ("spacing", "text", "contrast")
-TEXT_SPACING_CSS = ("*{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}"
-                    "p{margin-bottom:2em!important}")
+TEXT_SPACING_CSS = (":is(#_#_#_,*){line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}"
+                    ":is(#_#_#_,p){margin-bottom:2em!important}")
 TEXT_SIZE = {"standard": 32, "fixed": 26}  # Chromium's defaults are 16 and 13: the reader's text size, doubled
 _SPACING_ON = "s => { const sh = new CSSStyleSheet(); sh.replaceSync(s); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; window.__atelierSpacing = sh; }"
 _SPACING_OFF = "() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== window.__atelierSpacing); }"
@@ -2462,7 +2479,7 @@ def capture_adaptations(browser, url: str, out: Path, args, widths: Sequence[int
         if init:
             ctx.add_init_script(init)
         page = ctx.new_page()
-        row: Dict = {}
+        row: Dict = {"requested": list(args.adapt)}
         try:
             page.goto(url, wait_until="load", timeout=args.timeout * 1000)
             _settle(page, args.settle)
@@ -2477,6 +2494,7 @@ def capture_adaptations(browser, url: str, out: Path, args, widths: Sequence[int
                 page.evaluate(_SPACING_ON, TEXT_SPACING_CSS)
                 page.wait_for_timeout(250)
                 row["spacing"] = page.evaluate("atelierAdaptProbe()")
+                row["spacing-held"] = page.evaluate("atelierSpacingHeld()")
                 shot("text-spacing")
                 page.evaluate(_SPACING_OFF)
                 page.wait_for_timeout(250)

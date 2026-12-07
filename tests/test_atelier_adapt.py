@@ -99,10 +99,25 @@ class Findings(unittest.TestCase):
         self.assertEqual(rows[0]["new"], 20)
 
     def test_a_failed_run_is_a_row_not_a_finding(self):
-        found, rows = at.adaptation_findings({}, 390)
+        found, rows = at.adaptation_findings({"requested": ["spacing", "contrast"]}, 390)
         self.assertEqual(found, [])
-        self.assertEqual({r["adaptation"] for r in rows}, set(at.ADAPTATIONS))
+        self.assertEqual([r["adaptation"] for r in rows], ["spacing", "contrast"])  # only what was asked for
         self.assertTrue(all(not r["applied"] for r in rows))
+
+    def test_elements_are_compared_by_identity_not_by_selector(self):
+        twin = lambda i: dict(probe(cut=["div.twin"])["cut"][0], i=i)
+        adapt = {"base": dict(probe(), cut=[twin(3)]), "spacing": dict(probe(), cut=[twin(3), twin(4)])}
+        self.assertEqual(keys(at.adaptation_findings(adapt, 390)[0]), {"text-spacing|cut|div.twin"})
+        adapt["spacing"]["cut"] = [twin(3)]
+        self.assertEqual(at.adaptation_findings(adapt, 390)[0], [])
+
+    def test_spacing_that_did_not_apply_is_named_or_counted(self):
+        adapt = {"base": probe(), "spacing": probe(),
+                 "spacing-held": {"held": 2, "inline": [{"selector": "p.tight", "text": "Showers"}]}}
+        found, rows = at.adaptation_findings(adapt, 390)
+        self.assertEqual(keys(found), {"text-spacing|fixed|p.tight"})
+        self.assertEqual(rows[0]["new"], 1)
+        self.assertIn("not tested on 2 element(s)", rows[0]["note"])
 
 
 class Evidence(unittest.TestCase):
@@ -154,10 +169,17 @@ class AdaptEndToEnd(unittest.TestCase):
     def test_each_planted_defect_and_nothing_else(self):
         self.assertEqual(self.adapt_keys(self.ev), {
             "text-spacing|cut|div#card", "text-spacing|overflow|390",
+            "text-spacing|cut|body > main > div.twin",  # the second twin; the first is cut before any setting
+            "text-spacing|fixed|body > main > p.tight",  # an !important line height in its style attribute
             "text-size|cut|div#card", "text-size|overlap|p#teaser|p#after",
             "text-size|overflow|390", "text-size|fixed",
             "forced-colours|boundary|div#book",
             "forced-colours|icon|light|main > div.row > svg", "forced-colours|icon|dark|button#search > svg"})
+
+    def test_spacing_the_page_outranks_is_counted_as_not_tested(self):
+        notes = {r["note"] for r in self.ev["adaptations"] if r["adaptation"] == "spacing"}
+        # Only the layered !important; .firm.firm's two classes lose to the test sheet's three ids.
+        self.assertEqual(notes, {"not tested on 1 element(s): an !important in the page's own CSS outranks the test spacing"})
 
     def test_near_misses_stay_clean(self):
         text = json.dumps([f for f in self.ev["findings"] if f["check"] in ("text-spacing", "text-size", "forced-colours")])

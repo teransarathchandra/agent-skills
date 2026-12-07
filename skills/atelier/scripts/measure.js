@@ -888,7 +888,7 @@
           if (hx) lost = Math.max(lost, r.right - right, left - r.left);
         });
         if (lost > 2 && out.cut.length < 40) {
-          out.cut.push({ selector: selectorOf(el), text: sample(text), lost: Math.round(lost), by: a === el ? "itself" : selectorOf(a),
+          out.cut.push({ i: i, selector: selectorOf(el), text: sample(text), lost: Math.round(lost), by: a === el ? "itself" : selectorOf(a),
                          ellipsis: cs.textOverflow === "ellipsis" || (cs.webkitLineClamp && cs.webkitLineClamp !== "none") });
         }
       }
@@ -917,7 +917,7 @@
         var key = Math.min(p.i, q.i) + "|" + Math.max(p.i, q.i);
         if (seen[key]) continue;
         seen[key] = true;
-        out.overlaps.push({ a: selectorOf(A), b: selectorOf(B), aText: sample(ownText(A)), bText: sample(ownText(B)) });
+        out.overlaps.push({ ia: Math.min(p.i, q.i), ib: Math.max(p.i, q.i), a: selectorOf(A), b: selectorOf(B), aText: sample(ownText(A)), bText: sample(ownText(B)) });
         if (out.overlaps.length >= 40) break;
       }
     }
@@ -928,6 +928,26 @@
   }
 
   var restore = null;
+
+  /**
+   * Whether WCAG's spacing took on each text element: at least 0.12em letters, 0.16em words, 1.5 lines. An author's
+   * !important in a style attribute (or a cascade layer) outranks the test sheet. In a style attribute the reader cannot
+   * change it either, so it is named; the rest is counted as not tested.
+   */
+  function atelierSpacingHeld() {
+    var out = { held: 0, inline: [] };
+    (window.__atelierLeaves || []).forEach(function (el) {
+      if (!el.isConnected || !visible(el)) return;
+      var cs = getComputedStyle(el), fs = parseFloat(cs.fontSize) || 0;
+      if (!fs) return;
+      var ls = parseFloat(cs.letterSpacing) || 0, ws = parseFloat(cs.wordSpacing) || 0, lh = parseFloat(cs.lineHeight);
+      if (ls >= 0.12 * fs - 0.5 && ws >= 0.16 * fs - 0.5 && lh >= 1.5 * fs - 0.5) return;
+      var inline = ["line-height", "letter-spacing", "word-spacing"].some(function (p) { return el.style.getPropertyPriority(p) === "important"; });
+      if (!inline) out.held++;
+      else if (out.inline.length < 40) out.inline.push({ selector: selectorOf(el), text: sample(ownText(el)) });
+    });
+    return out;
+  }
 
   /**
    * Whether a reader sees both texts where their lines cross: what paints at that point, top first, must reach both
@@ -1032,6 +1052,7 @@
   }
 
   window.atelierAdaptProbe = atelierAdaptProbe;
+  window.atelierSpacingHeld = atelierSpacingHeld;
   window.atelierForcedSnapshot = atelierForcedSnapshot;
   window.atelierForcedCheck = atelierForcedCheck;
   window.atelierMeasure = atelierMeasure;
