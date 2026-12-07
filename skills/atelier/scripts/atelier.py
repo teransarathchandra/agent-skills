@@ -3893,7 +3893,7 @@ def infer_contract(pages: Sequence[Dict], label: str = "") -> Dict:
                   if _widest(pg).get("anatomy")]
         shares = [s for s in shares if s is not None]
         if shares:
-            d["accent_budget"] = min(1.0, max(0.01, math.ceil(max(shares) * 100) / 100))
+            d["accent_budget"] = min(1.0, max(0.01, math.ceil(round(max(shares) * 100, 6)) / 100))  # round first: 0.07 * 100 is 7.000000000000001
             basis["accent_budget"] = f"the most accent a route's first viewport paints, {max(shares) * 100:.1f}%, rounded up"
 
     # Other schemes: colours only, as the contract allows.

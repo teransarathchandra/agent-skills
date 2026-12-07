@@ -101,7 +101,7 @@ python <skill>/scripts/atelier.py infer review/survey --out review/inferred
 It reads a survey folder, capture folders or evidence.json files (no browser), and writes three files to `--out`:
 
 - `directions.json`: the contract, valid and marked picked. Its `notes` say it was inferred; `infer` never overwrites a directions.json it did not write, so point `--out` at its own folder.
-- `inferred.md`: each field with its basis, the **outliers** (values used without repeating), and **what this contract flags today**: every route and width checked against it, exactly as `capture --direction` will.
+- `inferred.md`: each field with its basis, the **outliers** (values used without repeating), and **what this contract flags today**: every route and width checked against it, exactly as `capture --direction` will check the page. States are not read: a menu or dialog captured later with `--states` can add findings of its own.
 - `tokens.tokens.json`: the same system as Design Tokens (DTCG 2025.10: colours, faces, radii, the sizes kept at the widest width, the spacing base), for Style Dictionary or a design tool. The base scheme only; other schemes' colours are in directions.json.
 
 A value is part of the system when the product repeats it: on two or more routes, or more than once on one (two elements, at least 1% of a route's paint or text, 2% of its characters for a face). The largest size on a route and the face that sets it are its display, and kept. Everything else is an outlier. How each field is decided:

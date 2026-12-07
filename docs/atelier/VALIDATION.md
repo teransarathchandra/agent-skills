@@ -301,16 +301,17 @@ Spec: [2026-12-07-atelier-infer-contract.md](../superpowers/specs/2026-12-07-ate
 |---|---|
 | Round trip on synthetic products (one system kept on three routes) | The inferred contract validates and flags nothing |
 | Planted one-offs (a stray colour, a face, a 12px radius on one route; sizes; a heavy shadow; a radius only the 390 layout renders) | Each is an outlier, and the contract flags exactly those, on that route and width |
-| Mutation testing | Each of 17 rules removed in turn (route consensus, repeats, mixes, role faces on every route, the display size and face, muted contrast, on-accent, shared tokens, `[0]` radii, shadow stance, budget rounding, per-route weight, narrow widths, the survey folder guard, the overwrite guard); a test failed for each |
+| Mutation testing | Each of 16 rules removed in turn (route consensus, repeats, mixes, role faces on every route, the display size and face, muted contrast, on-accent, shared tokens, `[0]` radii, shadow stance, budget rounding, per-route weight, narrow widths, the survey folder guard, the overwrite guard); a test failed for each. The display-size rule survived at first (the test heading was over 1% of the text) and got its own test |
 | Fixture site, surveyed at 1440 and 390 then inferred | Ground, ink, accent, on-accent, Verdana and Georgia, radius 4 and one button style; the ghost and square buttons are outliers; `capture --direction` on /pricing.html with the inferred contract flags the same button budget `infer` predicted |
 | GOV.UK, 6 routes at 1440 and 390 | GDS Transport body, square corners only, `--govuk-success-colour` declared by its token, shadows subtle, no motion, no spacing base found (stated as such), 11 tokens; one outlier (a one-route button); `capture --direction` on the home page flagged exactly the two findings `infer` listed for it |
-| react.dev, 6 routes at 1440 and 390 | Optimistic Display and Text with Source Code Pro as mono, radii 8, 16, 24 and pill, a 4px base (95% of 674 gaps), its syntax-highlight colours kept because they repeat; seven outliers, four of them one-route link-card backgrounds that the contract flags |
+| react.dev, 6 routes at 1440 and 390 | Optimistic Display and Text with Source Code Pro as mono, radii 8, 16, 24 and pill, a 4px base (95% of 674 gaps), its syntax-highlight colours kept because they repeat; seven outliers; the contract flags four colours, three link-card backgrounds on / and one code-highlight background on /learn |
 
 ### Not tested (0.10.0)
 
 - A product whose routes disagree about the ground or ink (a marketing site beside an app shell): the consensus picks one, and the other routes' colours become findings.
 - Importing the DTCG file into Style Dictionary or a design tool; its shape follows the 2025.10 format module.
 - A survey with a dark scheme on a real product (synthetic only).
+- States: `infer` reads the pages at each width, not the states in evidence.json.
 
 ## Known minor gaps
 

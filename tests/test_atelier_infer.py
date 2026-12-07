@@ -191,6 +191,8 @@ class Stances(unittest.TestCase):
         r, drift = infer([pg("/"), pg("/a", anatomy=a)])
         self.assertEqual(r["direction"]["accent_budget"], 0.05)
         self.assertEqual(drift, [])
+        exact = anatomy(viewportFills={ACCENT: 1440 * 900 * 0.07})  # 0.07 * 100 is not 7 in floating point
+        self.assertEqual(infer([pg("/", anatomy=exact)])[0]["direction"]["accent_budget"], 0.07)
 
     def test_a_dark_scheme_is_colour_overrides(self):
         dg, di = "#15171a", "#e8e4da"
