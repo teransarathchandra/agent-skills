@@ -28,6 +28,11 @@ class Order(unittest.TestCase):
         self.assertIn("Tab moves against what is seen", f[0]["what"])
         self.assertIn('"Rules" is seen 1st and read 3rd', f[1]["what"])
 
+    def test_containers_alike_are_one_finding(self):
+        f = at.order_findings([reorder(selector="article.news"), reorder(selector="article.news")], 1440)
+        self.assertEqual(len(f), 1)
+        self.assertIn("in 2 containers alike", f[0]["what"])
+
     def test_focus_order_cannot_be_accepted_and_reading_order_can(self):
         f = at.order_findings([reorder(focusables=1), reorder(selector="div.card")], 390)
         self.assertEqual(at.accessibility_basis(f[0]), "WCAG 2.4.3")

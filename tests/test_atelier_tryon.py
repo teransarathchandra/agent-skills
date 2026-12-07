@@ -124,6 +124,32 @@ class Report(unittest.TestCase):
         row = {"contrast": [{"where": "h1.hero", "what": "x"}, {"where": "nav a", "what": "1.2:1 (needs 4.5:1) #fff on #fff, \"Home\""}]}
         self.assertEqual([f["where"] for f in at.tryon_new_contrast(row, original)], ["nav a"])
 
+    def test_a_selector_is_a_label_so_a_new_pair_on_a_shared_one_is_the_directions(self):
+        original = {"contrast": [{"where": "div.card > p", "key": "contrast|#999999|#ffffff|False", "what": "x"}]}
+        same = {"where": "div.card > p", "key": "contrast|#777777|#121212|False", "what": "y"}
+        other = {"where": "div.card > p", "key": "contrast|#f2c14e|#eeeeee|False", "what": "z"}
+        row = {"contrast": [same, other], "colours": {"#999999": "#777777", "#ffffff": "#121212"}}
+        self.assertEqual(at.tryon_new_contrast(row, original), [other])  # the first is the old failure, repainted
+
+    def test_a_width_that_failed_is_a_row_not_the_end(self):
+        ok = {"contrast": [], "faces": {}, "fit": [], "applied": {}, "image_share": 0, "shot": "1440.png",
+              "info": {"kept": [], "kept_count": 0, "notes": [], "targets": {}}}
+        result = {"target": "t", "widths": [1440, 390], "source": {}, "basis": {}, "source_from": "this page",
+                  "original": {1440: {"contrast": [], "shot": "1440.png"}, 390: {"contrast": [], "shot": "390.png"}},
+                  "directions": [{"name": "D", "slug": "d", "widths": {1440: ok, 390: {"error": "net::ERR_CONNECTION_RESET"}}}]}
+        self.assertIn("Not captured: net::ERR_CONNECTION_RESET", at.tryon_board(result))
+        md = at.tryon_markdown(result)
+        self.assertIn("**390px** · not captured: net::ERR_CONNECTION_RESET", md)
+        self.assertIn("![D at 1440](d/1440.png)", md)
+
+    def test_widths_are_checked_before_the_browser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = Path(tmp) / "g.json"
+            good.write_text(json.dumps([DARK]), encoding="utf-8")
+            for bad in ("0", "1440,1440", "390,x"):
+                with self.assertRaises(SystemExit):
+                    at.main(["tryon", "about:blank", "--directions", str(good), "--out", tmp, "--widths", bad])
+
     def test_fit_reports_only_what_the_faces_newly_break(self):
         before = {"cut": [{"i": 1, "selector": "div.a", "text": "a", "lost": 4, "by": "itself"}], "overlaps": [], "overflow": None}
         after = {"cut": before["cut"] + [{"i": 2, "selector": "div.tight", "text": "Seven", "lost": 20, "by": "itself"}],
@@ -211,6 +237,19 @@ class PaintedPage(unittest.TestCase):
         self.assertEqual(self.style("#cta", "border-top-left-radius"), "4px")  # a pill, and the direction has none
         self.assertEqual(self.style("#card", "border-bottom-right-radius"), "4px")
         self.assertEqual(self.style("#card", "box-shadow"), "none")
+
+    def test_a_page_that_leaves_its_ground_to_the_browser_gets_the_directions(self):
+        page = self.browser.new_page(viewport={"width": 800, "height": 600})
+        try:
+            page.goto((FIXTURES / "adapt-bare.html").resolve().as_uri())
+            page.evaluate(at.MEASURE_JS.read_text(encoding="utf-8"))
+            plan, _ = at.tryon_plan(page.evaluate("atelierTryonScan()"), {"ground": "#ffffff", "ink": "#1d1f1c"}, DARK)
+            applied = page.evaluate("p => atelierTryonApply(p)", plan)
+            self.assertTrue(applied.get("canvas"))
+            self.assertEqual(self.hexof(page.evaluate("getComputedStyle(document.documentElement).backgroundColor")), "#121212")
+        finally:
+            page.close()
+        self.assertFalse(self.applied.get("canvas"))  # the fixture paints its own ground
 
     def test_the_scan_names_what_cannot_be_repainted(self):
         self.assertGreater(self.scan["imageShare"], 0)

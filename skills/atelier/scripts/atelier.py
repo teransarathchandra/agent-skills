@@ -381,8 +381,15 @@ def order_findings(reorders: Sequence[Dict], width: int) -> List[Dict]:
     With links, buttons or fields among the moved children it is measured (WCAG 2.4.3: Tab moves against what is
     seen); with content only it is uncertain, since whether the order changes the meaning (WCAG 1.3.2) is a judgment."""
     out: List[Dict] = []
+    repeats: Dict[str, int] = {}
     for ro in reorders:
-        what = (f"{ro['moved']} of {ro['children']} items are seen in a different order than they are read ({ro['why']}): "
+        repeats[ro["selector"]] = repeats.get(ro["selector"], 0) + 1
+    seen: set = set()
+    for ro in reorders:
+        if ro["selector"] in seen:
+            continue
+        seen.add(ro["selector"])
+        what = ((f"in {repeats[ro['selector']]} containers alike, " if repeats[ro["selector"]] > 1 else "") + f"{ro['moved']} of {ro['children']} items are seen in a different order than they are read ({ro['why']}): "
                 f"\"{ro['item']}\" is seen {_ordinal(ro['seenAt'])} and read {_ordinal(ro['readAt'])}")
         if ro.get("focusables"):
             out.append(_finding("focus-order", "measured", width, what + f"; {ro['focusables']} link(s), button(s) or field(s) among them, "
@@ -2364,7 +2371,7 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
             viewports[w]["primary"] = dict(page.evaluate("s => atelierPrimary(s)", args.primary), declared=args.primary)
         if getattr(args, "squint", False):
             # The squint test, for the reviewer: the first view blurred, so only mass, contrast and placement remain.
-            page.evaluate("scrollTo(0, 0)")
+            page.evaluate("scrollTo({top: 0, left: 0, behavior: 'instant'})")
             prev = page.evaluate("""() => { const s = document.documentElement.style;
                 const p = [s.getPropertyValue('filter'), s.getPropertyPriority('filter')];
                 s.setProperty('filter', 'blur(8px)', 'important'); return p; }""")
@@ -5088,7 +5095,8 @@ def tryon_plan(scan: Dict, src: Dict[str, str], d: Dict) -> Tuple[Dict, Dict]:
             kind = max(("text", "fill", "border", "other"), key=lambda k: use.get(k, 0))
             kept.append((weight, c, kind))
     faces, roles, face_notes = tryon_faces(scan.get("families") or {}, d)
-    plan = {"colours": colours, "faces": faces, "radii": d.get("radii"), "shadows": "none" if d.get("shadows") == "none" else None}
+    plan = {"colours": colours, "faces": faces, "radii": d.get("radii"), "shadows": "none" if d.get("shadows") == "none" else None,
+            "canvas": tgt["ground"]}
     kept.sort(reverse=True)
     info = {"targets": tgt, "notes": notes + face_notes, "face_roles": roles, "how": how,
             "kept": [{"colour": c, "use": k} for _, c, k in kept[:TRYON_CAP]], "kept_count": len(kept)}
@@ -5172,7 +5180,7 @@ def tryon_page(browser, url: str, w: int, args, opts: Dict, init: Optional[str],
             page.wait_for_timeout(300)
             after = page.evaluate("atelierAdaptProbe(false)")
             avail = page.evaluate("n => atelierFaceAvailable(n)", named)
-            row.update(info=info, applied=applied, faces={n: bool(avail.get(n)) for n in named},
+            row.update(info=info, applied=applied, faces={n: bool(avail.get(n)) for n in named}, colours=plan["colours"],
                        fit=tryon_fit(before, after, w), image_share=scan.get("imageShare", 0), imagery=scan.get("imagery", []),
                        gradients=scan.get("gradients", 0), frames=scan.get("frames", 0))
         m = page.evaluate("atelierMeasure()")
@@ -5191,11 +5199,33 @@ def _coverage(applied: Dict) -> Tuple[Optional[float], Optional[float]]:
     return (applied.get("textMapped", 0) / t if t else None), (applied.get("fillMapped", 0) / f if f else None)
 
 
+def _pair(f: Dict) -> Optional[Tuple[str, str]]:
+    parts = f.get("key", "").split("|")
+    return (parts[1], parts[2]) if parts[0] == "contrast" and len(parts) >= 4 else None
+
+
 def tryon_new_contrast(row: Dict, original: Dict) -> List[Dict]:
-    """Contrast failures in the direction on elements that pass as built: the direction's own. A failure the page
-    already has (text over a picture measured on the colour behind it) is not the direction's."""
-    before = {f["where"] for f in original["contrast"]}
-    return [f for f in row["contrast"] if f["where"] not in before]
+    """Contrast failures in the direction that the page does not already have: the direction's own. A failure is the
+    page's when, at the same element, the pair that failed as built becomes this pair under the plan (each colour
+    mapped, or kept). A selector alone is a label: repeated cards share one, and one card failing as built must not
+    hide a new failure on the others."""
+    plan = row.get("colours") or {}
+    def becomes(old: str, new: str) -> bool:
+        return new in (old, plan.get(old))
+    out = []
+    for f in row["contrast"]:
+        pair = _pair(f)
+        inherited = False
+        for o in original["contrast"]:
+            if o["where"] != f["where"]:
+                continue
+            was = _pair(o)
+            if pair is None or was is None or (becomes(was[0], pair[0]) and becomes(was[1], pair[1])):
+                inherited = True
+                break
+        if not inherited:
+            out.append(f)
+    return out
 
 
 def tryon_lines(row: Dict, original: Dict) -> List[str]:
@@ -5241,11 +5271,15 @@ def tryon_markdown(result: Dict) -> str:
             "two roles, moves with them; anything else stays as it is.", ""]
     for dr in result["directions"]:
         flag = " (picked)" if dr.get("picked") else " (recommended)" if dr.get("recommended") else ""
-        out += [f"## {dr['name']}{flag}", ""]
+        out += [f"## {_cell(dr['name'])}{flag}", ""]
         if dr.get("concept"):
-            out += [dr["concept"], ""]
+            out += [_cell(dr["concept"]), ""]
         for w, row in dr["widths"].items():
-            out.append(f"**{w}px** · ![{dr['name']} at {w}]({dr['slug']}/{row['shot']})")
+            if row.get("error"):
+                out += [f"**{w}px** · not captured: {_cell(row['error'])}", ""]
+                continue
+            alt = re.sub(r"[\[\]\n\r]+", " ", dr["name"])
+            out.append(f"**{w}px** · ![{alt} at {w}]({dr['slug']}/{row['shot']})")
             out.append("")
             out += [f"- {_cell(line)}" for line in tryon_lines(row, result["original"][w])]
             for f in row["fit"]:
@@ -5268,6 +5302,9 @@ def tryon_board(result: Dict) -> str:
                 f'<ul><li>Contrast: {len(result["original"][w]["contrast"])} text group(s) fail</li></ul></figure>']
         for dr in result["directions"]:
             row = dr["widths"][w]
+            if row.get("error"):
+                cols.append(f'<figure><figcaption><b>{e(dr["name"])}</b></figcaption><p class="frame miss">Not captured: {e(row["error"])}</p></figure>')
+                continue
             flag = '<span class="tag">picked</span>' if dr.get("picked") else '<span class="tag">recommended</span>' if dr.get("recommended") else ""
             items = "".join(f"<li>{e(line)}</li>" for line in tryon_lines(row, result["original"][w]))
             sw = "".join(f'<i title="{e(k)} {e(v)}" style="background:{e(v)}"></i>' for k, v in row["info"]["targets"].items())
@@ -5294,6 +5331,7 @@ figcaption span:not(.tag):not(.sw) {{ color: var(--muted); }}
 .sw {{ display: inline-flex; gap: 3px; margin-left: auto; }}
 .sw i {{ width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); display: inline-block; }}
 .frame {{ display: block; border: 1px solid var(--rule); background: #fff; }}
+.miss {{ margin: 0; padding: 24px; color: var(--muted); }}
 .frame:focus-visible {{ outline: 2px solid var(--ink); outline-offset: 2px; }}
 .frame img {{ display: block; width: 100%; height: auto; }}
 ul {{ margin: 10px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }}
@@ -5321,6 +5359,8 @@ def cmd_tryon(args) -> int:
         widths = [int(w) for w in args.widths.split(",")]
     except ValueError:
         sys.exit(f"--widths must be numbers separated by commas; got {args.widths!r}")
+    if any(w < 200 or w > 4000 for w in widths) or len(set(widths)) != len(widths):
+        sys.exit(f"--widths must be distinct widths from 200 to 4000; got {args.widths!r}")
     _check_setup(args, [args.scheme])
     opts, setup = theme_setup(args, args.scheme)
     init = opts.pop("init_script", None)
@@ -5348,7 +5388,10 @@ def cmd_tryon(args) -> int:
                     if init:
                         ctx.add_init_script(init)
                     page = ctx.new_page()
-                    page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+                    try:
+                        page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+                    except Exception as exc:  # noqa: BLE001 - without the page as built there is nothing to paint
+                        sys.exit(f"could not load {args.target} at {w}px: {str(exc).splitlines()[0][:200]}")
                     _settle(page, args.settle)
                     measured[w] = _measure(page, script)
                     shot = out / "original" / f"{w}.png"
@@ -5369,11 +5412,15 @@ def cmd_tryon(args) -> int:
                 entry = {"name": d["name"], "slug": slug, "concept": d.get("concept", ""), "picked": bool(d.get("picked")),
                          "recommended": bool(d.get("recommended")), "widths": {}}
                 for w in widths:
-                    entry["widths"][w] = tryon_page(browser, url, w, args, opts, init, script, out / slug / f"{w}.png", src, dd)
+                    try:
+                        entry["widths"][w] = tryon_page(browser, url, w, args, opts, init, script, out / slug / f"{w}.png", src, dd)
+                    except Exception as exc:  # noqa: BLE001 - a failed load is a row on the board, not the end of the run
+                        entry["widths"][w] = {"error": str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__}
                 result["directions"].append(entry)
-                print(f"{d['name']}: " + " · ".join(f"{w}px {len(tryon_new_contrast(entry['widths'][w], result['original'][w]))} new contrast, "
-                                                     f"{len(entry['widths'][w]['fit'])} fit"
-                                                     for w in widths))
+                print(f"{d['name']}: " + " · ".join(
+                    f"{w}px not captured" if r.get("error") else
+                    f"{w}px {len(tryon_new_contrast(r, result['original'][w]))} new contrast, {len(r['fit'])} fit"
+                    for w, r in entry["widths"].items()))
         finally:
             browser.close()
     (out / "tryon.json").write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")

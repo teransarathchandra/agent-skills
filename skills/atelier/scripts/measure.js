@@ -755,22 +755,27 @@
       var el = all[i], cs = getComputedStyle(el);
       var flex = /flex/.test(cs.display), grid = /grid/.test(cs.display);
       if ((!flex && !grid) || !visible(el)) continue;  // an aria-hidden container leaves no children below
-      var kids = [];
+      // Whether this container can reorder at all is decided from computed styles alone; the costly part (each
+      // child's text and focusable descendants) runs only for the few that can.
+      var why = flex && /reverse/.test(cs.flexDirection) ? "flex-direction: " + cs.flexDirection
+        : grid && /dense/.test(cs.gridAutoFlow) ? "grid-auto-flow: dense" : "";
+      var placed = [];
       for (var k = el.firstElementChild; k; k = k.nextElementSibling) {
         var ks = getComputedStyle(k);
-        if (ks.position === "absolute" || ks.position === "fixed" || !visible(k) || ariaHidden(k)) continue;
-        var text = (k.innerText || "").replace(/\s+/g, " ").trim();
-        var focusables = (k.matches(FOCUSABLE) ? 1 : 0) + k.querySelectorAll(FOCUSABLE).length;
-        kids.push({ el: k, cs: ks, r: k.getBoundingClientRect(), text: text, focusables: focusables, dom: kids.length });
+        if (ks.display === "none" || ks.position === "absolute" || ks.position === "fixed") continue;
+        placed.push({ el: k, cs: ks });
+        if (!why && ks.order !== "0") why = "order";
+        else if (!why && grid && (ks.gridRowStart !== "auto" || ks.gridColumnStart !== "auto")) why = "grid placement";
       }
+      if (!why || placed.length < 2) continue;
+      var kids = [];
+      placed.forEach(function (c) {
+        if (!visible(c.el) || ariaHidden(c.el)) return;
+        var text = (c.el.innerText || "").replace(/\s+/g, " ").trim();
+        var focusables = (c.el.matches(FOCUSABLE) ? 1 : 0) + c.el.querySelectorAll(FOCUSABLE).length;
+        kids.push({ el: c.el, cs: c.cs, r: c.el.getBoundingClientRect(), text: text, focusables: focusables, dom: kids.length });
+      });
       if (kids.length < 2) continue;
-      var why = "";
-      if (flex && /reverse/.test(cs.flexDirection)) why = "flex-direction: " + cs.flexDirection;
-      else if (kids.some(function (c) { return c.cs.order !== "0"; })) why = "order";
-      else if (grid && (/dense/.test(cs.gridAutoFlow) || kids.some(function (c) {
-        return c.cs.gridRowStart !== "auto" || c.cs.gridColumnStart !== "auto";
-      }))) why = /dense/.test(cs.gridAutoFlow) ? "grid-auto-flow: dense" : "grid placement";
-      if (!why) continue;
       var seen = xyOrder(kids, cs.direction === "rtl");
       var content = function (c) { return c.text || c.focusables; };
       var domOrder = kids.filter(content), seenOrder = seen.filter(content);
@@ -1399,6 +1404,14 @@
       });
       if (touched) counts.elements++;
     });
+    // A page that paints no background of its own shows the browser's canvas, which no element owns: give the root
+    // the direction's ground, or a dark direction would be shown on white.
+    var docBg = rgba(getComputedStyle(document.documentElement).backgroundColor);
+    var bodyBg = document.body ? rgba(getComputedStyle(document.body).backgroundColor) : null;
+    if (plan.canvas && !(docBg && docBg[3] > 0) && !(bodyBg && bodyBg[3] > 0)) {
+      document.documentElement.style.setProperty("background-color", plan.canvas, "important");
+      counts.canvas = true;
+    }
     // One constructed sheet per root: a content security policy that refuses <style> cannot refuse it.
     t.roots.forEach(function (root) {
       try {

@@ -11,6 +11,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - `capture --primary SELECTOR`: the primary action the composition chose, at every width: missing or hidden, below the first view, covered, or styled like the controls around it.
   - A squint view per width (`<width>-squint.png`, the first view blurred) for the reviewer to judge hierarchy against the Compose step's intended order; `--no-squint` skips it.
 
+### Changed
+- `atelier` 0.12.0: every `capture` and `report` now looks for `focus-order` and `reading-order`, and `capture` writes a squint view at each width by default. `focus-order` is measured and cannot be accepted, so a CI gate (`atelier.py check`) that passed on 0.11 can fail on it after the upgrade with no change to the product; fix the layout or baseline it (`references/ci.md`).
+
 ## [0.9.0] - 2026-12-08
 
 ### Added
