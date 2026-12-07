@@ -3827,11 +3827,12 @@ def infer_contract(pages: Sequence[Dict], label: str = "") -> Dict:
         d["controls_max"] = min(cm, 40)
         basis["controls_max"] = f"{cm} button styles kept at the busiest width (on two routes, or on two buttons)"
 
-    # Radii and shadows: the contract checks them at every width, so every width counts.
+    # Radii and shadows: the contract checks them at every width, so every width counts. A repeat is two elements in
+    # one layout of one route: counts are never added across widths, where one element shows once per width.
     r_routes: Dict[str, set] = {}
-    r_count: Dict[str, int] = {}
+    r_repeat: Dict[str, bool] = {}
     heavy_routes: set = set()
-    heavy = 0
+    heavy_repeat = False
     shadowed = False
     animated = 0
     for pg in base:
@@ -3839,19 +3840,19 @@ def infer_contract(pages: Sequence[Dict], label: str = "") -> Dict:
             for k, v in ((m.get("anatomy") or {}).get("radii") or {}).items():
                 if k != "0":
                     r_routes.setdefault(k, set()).add(pg["route"])
-                    r_count[k] = r_count.get(k, 0) + v.get("count", 0)
+                    r_repeat[k] = r_repeat.get(k, False) or v.get("count", 0) >= 2
+            heavy_here = 0
             for sh in [dict(s, kind="box-shadow") for s in m.get("shadows", [])] + list(m.get("otherShadows", [])):
                 parts = _shadow_parts(sh)
                 shadowed = shadowed or bool(parts)
                 if any(blur > 24 or abs(y) > 16 or (blur >= 12 and a >= 0.2 and oklch(hex_to_rgb(c))[1] >= 0.08) for _x, y, blur, c, a in parts):
                     heavy_routes.add(pg["route"])
-                    heavy += 1
+                    heavy_here += 1
+            heavy_repeat = heavy_repeat or heavy_here >= 2
             animated = max(animated, m.get("animated", 0))
     radii = []
     for k in sorted(r_routes, key=lambda k: (k == "pill", float(k) if k != "pill" else 0)):
-        # Counts add up over widths, so "repeats" means more elements than one layout of one route shows.
-        widths = max(len(pg["vps"]) for pg in base)
-        if _kept(r_routes[k], r_count[k] > widths):
+        if _kept(r_routes[k], r_repeat[k]):
             radii.append("pill" if k == "pill" else _num(float(k)))
         else:
             outliers.append({"aspect": "radius", "value": k if k == "pill" else f"{k}px", "routes": sorted(r_routes[k]),
@@ -3859,7 +3860,7 @@ def infer_contract(pages: Sequence[Dict], label: str = "") -> Dict:
     d["radii"] = radii or [0]
     basis["radii"] = (", ".join(str(r) for r in radii) + " (on two routes, or on more than one element)") if radii else \
         "square corners only: no rounded corner repeats"
-    d["shadows"] = "none" if not shadowed else "any" if len(heavy_routes) >= 2 or heavy > max(len(pg["vps"]) for pg in base) else "subtle"
+    d["shadows"] = "none" if not shadowed else "any" if _kept(heavy_routes, heavy_repeat) else "subtle"
     basis["shadows"] = {"none": "no shadow on any route", "subtle": "shadows, none heavy or coloured more than once",
                         "any": "heavy or coloured shadows on two routes or more"}[d["shadows"]]
     if d["shadows"] == "subtle" and heavy_routes:

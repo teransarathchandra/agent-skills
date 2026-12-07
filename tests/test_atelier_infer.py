@@ -105,6 +105,21 @@ class RoundTrip(unittest.TestCase):
         self.assertEqual(r["direction"]["type_sizes_max"], 2)
         self.assertEqual((r["outliers"], drift), ([], []))
 
+    def test_a_repeat_in_one_layout_is_kept_and_a_one_off_shown_at_every_width_is_not(self):
+        sheet = {"4": {"count": 3, "selector": "a"}, "12": {"count": 2, "selector": "div.sheet"}}  # two sheets, 390 only
+        one = {"4": {"count": 3, "selector": "a"}, "10": {"count": 1, "selector": "div.odd"}}  # one element, every width
+        page = {"route": "/", "scheme": "", "vps": {1440: m(anatomy=anatomy(radii=one)), 1024: m(width=1024, anatomy=anatomy(radii=one)),
+                                                    390: m(width=390, anatomy=anatomy(radii=dict(one, **sheet)))}}
+        r, drift = infer([page])
+        self.assertEqual(r["direction"]["radii"], [4, 12])
+        self.assertEqual([o["value"] for o in r["outliers"]], ["10px"])
+        self.assertEqual({g["key"] for g in drift}, {"direction|radius|10"})
+        heavy = [{"value": "rgba(0,0,0,.4) 0px 30px 60px 0px", "normalized": [["#000000", 0.4]], "selector": "div.card"}]
+        page = {"route": "/", "scheme": "", "vps": {w: m(width=w, shadows=heavy) for w in (1440, 1024, 390)}}
+        self.assertEqual(infer([page])[0]["direction"]["shadows"], "subtle")  # one heavy shadow, seen at three widths
+        page["vps"][390]["shadows"] = heavy * 2
+        self.assertEqual(infer([page])[0]["direction"]["shadows"], "any")
+
     def test_a_one_off_only_the_narrow_layout_renders_is_found_at_that_width(self):
         narrow = m(width=390, anatomy=anatomy(radii={"4": {"count": 3, "selector": "a"}, "12": {"count": 1, "selector": "div.sheet"}}))
         pages = [pg("/"), pg("/a")]
