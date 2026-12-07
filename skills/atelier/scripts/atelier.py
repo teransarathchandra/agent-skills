@@ -1262,6 +1262,92 @@ def _sizes(m: Dict) -> set:
     return {float(k.rsplit("|", 2)[1]) for k in (m.get("fonts") or {})}
 
 
+ADAPT_CAP = 8  # findings of one kind per adaptation and width; the summary row counts them all
+
+
+def adaptation_findings(adapt: Dict, width: int) -> Tuple[List[Dict], List[Dict]]:
+    """Findings for what each reader setting newly breaks at one width, and a summary row per adaptation."""
+    findings: List[Dict] = []
+    rows: List[Dict] = []
+    base = adapt.get("base")
+    if not base:
+        return findings, [{"adaptation": a, "width": width, "applied": False, "new": 0, "note": "not run (see the runtime findings)"}
+                          for a in ADAPTATIONS if a in adapt or not adapt]
+    for mode, label in (("spacing", "with WCAG text spacing"), ("text", "with the browser's text size doubled")):
+        m = adapt.get(mode)
+        if m is None:
+            continue
+        # The setting's own effect: there with it, gone before it and gone again once it is removed. Anything still
+        # there after (content that moves on its own, a late load) is not the setting's, so it is left out and counted.
+        undone = adapt.get(f"{mode}-undone") or {"cut": [], "overlaps": [], "overflow": None}
+        cut0 = {c["selector"] for c in base["cut"] + undone["cut"]}
+        over0 = {(o["a"], o["b"]) for o in base["overlaps"] + undone["overlaps"]}
+        unsettled = len({c["selector"] for c in undone["cut"]} - {c["selector"] for c in base["cut"]}) +             len({(o["a"], o["b"]) for o in undone["overlaps"]} - {(o["a"], o["b"]) for o in base["overlaps"]})
+        new: List[Dict] = []
+        for c in [c for c in m["cut"] if c["selector"] not in cut0][:ADAPT_CAP]:
+            what = (f"{label}, text is cut off: {c['lost']}px of \"{c['text']}\" hidden by "
+                    + ("its own box" if c["by"] == "itself" else f"`{c['by']}`") + " (overflow hidden)"
+                    + ("; it truncates with an ellipsis or line clamp, so the rest is lost" if c.get("ellipsis") else ""))
+            new.append(_finding("text-spacing", "measured", width, what, c["selector"], key=f"text-spacing|cut|{c['selector']}") if mode == "spacing"
+                       else _finding("text-size", "measured", width, what, c["selector"], key=f"text-size|cut|{c['selector']}"))
+        for o in [o for o in m["overlaps"] if (o["a"], o["b"]) not in over0][:ADAPT_CAP]:
+            what = f"{label}, text overlaps other text: \"{o['aText']}\" and \"{o['bText']}\" (`{o['b']}`)"
+            new.append(_finding("text-spacing", "measured", width, what, o["a"], key=f"text-spacing|overlap|{o['a']}|{o['b']}") if mode == "spacing"
+                       else _finding("text-size", "measured", width, what, o["a"], key=f"text-size|overlap|{o['a']}|{o['b']}"))
+        if m.get("overflow") and not base.get("overflow") and not undone.get("overflow"):
+            what = f"{label}, the page scrolls sideways: {m['overflow']['scrollWidth']}px wide in a {width}px viewport"
+            new.append(_finding("text-spacing", "measured", width, what, "page", key=f"text-spacing|overflow|{width}") if mode == "spacing"
+                       else _finding("text-size", "measured", width, what, "page", key=f"text-size|overflow|{width}"))
+        note = ""
+        if mode == "text":
+            total = fixed = 0
+            for before, after, chars in zip(base["sizes"], m["sizes"], base["chars"]):
+                if before > 0 and chars:
+                    total += chars
+                    fixed += chars if after < before * 1.2 else 0
+            share = fixed / total if total else 0.0
+            note = f"{(1 - share) * 100:.0f}% of the text grew"
+            if share >= 0.05:
+                new.append(_finding("text-size", "uncertain", width,
+                                    f"{share * 100:.0f}% of the text (by characters) kept its size when the browser's text size was doubled: "
+                                    "sizes set in px, or a px size on the root, ignore the reader's setting (zoom still works); "
+                                    "set type in rem", "fonts", key="text-size|fixed"))
+        findings += new
+        n_all = len([c for c in m["cut"] if c["selector"] not in cut0]) + len([o for o in m["overlaps"] if (o["a"], o["b"]) not in over0]) \
+            + bool(m.get("overflow") and not base.get("overflow") and not undone.get("overflow"))
+        if unsettled:
+            note = "; ".join(x for x in (note, f"{unsettled} change(s) that stayed after the setting was removed left out (moving content?)") if x)
+        rows.append({"adaptation": mode, "width": width, "applied": True, "new": n_all, "note": note})
+    palettes = [p for p in ("light", "dark") if f"contrast-{p}" in adapt]
+    if palettes:
+        lost: Dict[str, Dict] = {}
+        n_icons = 0
+        notes = []
+        for p in palettes:
+            c = adapt[f"contrast-{p}"]
+            if not c.get("active"):
+                notes.append(f"the {p} contrast theme did not apply")
+                continue
+            for b in c["boundaries"]:
+                lost.setdefault(b["selector"], dict(b, palettes=[]))["palettes"].append(p)
+            n_icons += len(c["icons"])
+            for i in c["icons"][:ADAPT_CAP]:
+                findings.append(_finding("forced-colours", "measured", width,
+                                         f"in the {p} contrast theme, an icon keeps its own colour {i['colour']} at {i['ratio']}:1 on "
+                                         f"{i['bg']} (needs 3:1)" + (f", \"{i['label']}\"" if i.get("label") else "")
+                                         + "; draw it with currentColor, or set a system colour under @media (forced-colors: active)",
+                                         i["selector"], key=f"forced-colours|icon|{p}|{i['selector']}"))
+        for b in list(lost.values())[:ADAPT_CAP]:
+            findings.append(_finding("forced-colours", "measured", width,
+                                     f"in a contrast theme ({' and '.join(b['palettes'])}), {b['tag']} \"{b['text']}\" loses its boundary: "
+                                     "the theme removes its fill and shadow and it has no border, so it reads as plain text; "
+                                     "add a transparent border or outline (the theme makes it visible)", b["selector"],
+                                     key=f"forced-colours|boundary|{b['selector']}"))
+        rows.append({"adaptation": "contrast", "width": width, "applied": len(notes) < len(palettes), "new": len(lost) + n_icons,
+                     "note": "; ".join(notes) or f"{' and '.join(palettes)} themes"})
+    return findings, rows
+
+
 def state_findings(name: str, base: Dict, m: Dict, width: int, direction: Optional[Dict] = None,
                    scheme: Optional[str] = None) -> List[Dict]:
     """What a state (an open menu, a hover, an error) adds to its page at the same width, keyed state|<name>|<key>.
@@ -1310,7 +1396,8 @@ def state_findings(name: str, base: Dict, m: Dict, width: int, direction: Option
 def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List] = None, console: Optional[List[str]] = None,
                    pseudo: Optional[Dict[int, Dict]] = None, captures: Optional[Dict[str, str]] = None,
                    direction: Optional[Dict] = None, references: Optional[Sequence[Tuple[str, Dict, int]]] = None,
-                   scheme: Optional[str] = None, setup: Optional[List[str]] = None, states: Optional[Dict[str, Dict]] = None) -> Dict:
+                   scheme: Optional[str] = None, setup: Optional[List[str]] = None, states: Optional[Dict[str, Dict]] = None,
+                   adaptations: Optional[Dict[int, Dict]] = None) -> Dict:
     """`scheme` is the colour scheme the page was captured in; `setup` says how (theme hooks, a signed-in state), never secrets.
     `states` maps a state name to {width, action, selector, and its measurement "m" or a "navigated" path}."""
     widths = sorted(viewports, reverse=True)
@@ -1350,6 +1437,11 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         # Only what longer text newly breaks; anything already broken is reported once, above.
         findings += [f for f in analyse_viewport(pm, w, prefix="pseudo-locale ")
                      if f["key"][len("pseudo-locale "):] not in base_keys]
+    adapt_rows: List[Dict] = []
+    for w, adapt in sorted((adaptations or {}).items(), reverse=True):
+        found, rows = adaptation_findings(adapt, w)
+        findings += found
+        adapt_rows += rows
     findings += document_findings(widest)
     findings += focus_findings(focus or [])
     state_rows = []
@@ -1411,6 +1503,7 @@ def build_evidence(target: str, viewports: Dict[int, Dict], focus: Optional[List
         "viewports": {str(w): {k: v for k, v in viewports[w].items() if k != "sources"} for w in widths},
         "focus": focus or [],
         "states": state_rows,
+        "adaptations": adapt_rows,
     }
 
 
@@ -1601,6 +1694,14 @@ def render_markdown(ev: Dict, diff: Optional[Dict] = None, compared_to: str = ""
                 lines.append(f"{head}: {len(st['new'])} new:")
                 lines += [f"  - {by_key[k]['confidence']}: {_cell(by_key[k]['what'])} (`{_cell(by_key[k]['where'])}`)" for k in st["new"] if k in by_key]
             lines[head_at + 1:head_at + 1] = notes
+    if ev.get("adaptations"):
+        names = {"spacing": "WCAG text spacing (line height 1.5, letter 0.12em, word 0.16em, paragraphs 2em)",
+                 "text": "the browser's text size doubled (16px to 32px)", "contrast": "contrast theme (forced colours)"}
+        lines += ["", "## User adaptations", "", "The page as readers set their own browsers, against the same page just before; only "
+                  "what the setting breaks is a finding (`text-spacing`, `text-size`, `forced-colours`).", "",
+                  "| Adaptation | Width | New findings | Note |", "|---|---|---|---|"]
+        for r in ev["adaptations"]:
+            lines.append(f"| {names.get(r['adaptation'], r['adaptation'])} | {r['width']} | {r['new'] if r['applied'] else 'not applied'} | {_cell(r['note'])} |")
     if ev.get("questions"):
         lines += ["", "## Pattern questions", "", "Each names a patterns.md entry this page shows. Strike it if the brief chose it; otherwise it is a finding.", ""]
         lines += [f"- **{name}**: {_cell(detail)}. Did the brief choose this?" for name, detail in ev["questions"]]
@@ -2330,13 +2431,79 @@ def capture_page(browser, url: str, out: Path, args, widths: Sequence[int], ctx_
         page.screenshot(path=str(rshot), full_page=True)
         captures[f"{w} reduced motion"] = str(rshot)
         ctx.close()
+    adaptations = capture_adaptations(browser, url, out, args, widths, ctx_opts, init, script, captures, console) \
+        if getattr(args, "adapt", None) else {}
     seen, unique = set(), []
     for c in console:
         if c not in seen:
             seen.add(c)
             unique.append(c)
     return {"viewports": viewports, "pseudo": pseudo, "captures": captures, "console": unique, "focus": focus,
-            "landed": landed or url, "status": status, "states": states}
+            "landed": landed or url, "status": status, "states": states, "adaptations": adaptations}
+
+
+# User adaptations: settings readers change in their own browser. WCAG 1.4.12's test values, as the W3C's Understanding
+# document and the text-spacing bookmarklet set them; adopted as a constructed sheet, which a page's CSP cannot refuse.
+ADAPTATIONS = ("spacing", "text", "contrast")
+TEXT_SPACING_CSS = ("*{line-height:1.5!important;letter-spacing:.12em!important;word-spacing:.16em!important}"
+                    "p{margin-bottom:2em!important}")
+TEXT_SIZE = {"standard": 32, "fixed": 26}  # Chromium's defaults are 16 and 13: the reader's text size, doubled
+_SPACING_ON = "s => { const sh = new CSSStyleSheet(); sh.replaceSync(s); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; window.__atelierSpacing = sh; }"
+_SPACING_OFF = "() => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== window.__atelierSpacing); }"
+
+
+def capture_adaptations(browser, url: str, out: Path, args, widths: Sequence[int], ctx_opts: Dict, init: Optional[str],
+                        script: str, captures: Dict[str, str], console: List[str]) -> Dict[int, Dict]:
+    """The page under each reader setting, at the widest and narrowest widths, on a fresh load: what each adaptation
+    breaks is measured against the same page, just before, so only what the setting breaks is reported."""
+    result: Dict[int, Dict] = {}
+    for w in sorted({max(widths), min(widths)}, reverse=True):
+        ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, **ctx_opts)
+        if init:
+            ctx.add_init_script(init)
+        page = ctx.new_page()
+        row: Dict = {}
+        try:
+            page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+            _settle(page, args.settle)
+            row["base"] = _measure(page, script, "atelierAdaptProbe(true)")
+
+            def shot(name: str) -> None:
+                path = out / f"{w}-{name}.png"
+                page.screenshot(path=str(path), full_page=True)
+                captures[f"{w} {name.replace('-', ' ')}"] = str(path)
+
+            if "spacing" in args.adapt:
+                page.evaluate(_SPACING_ON, TEXT_SPACING_CSS)
+                page.wait_for_timeout(250)
+                row["spacing"] = page.evaluate("atelierAdaptProbe()")
+                shot("text-spacing")
+                page.evaluate(_SPACING_OFF)
+                page.wait_for_timeout(250)
+                row["spacing-undone"] = page.evaluate("atelierAdaptProbe()")
+            if "text" in args.adapt:
+                cdp = ctx.new_cdp_session(page)
+                cdp.send("Page.setFontSizes", {"fontSizes": TEXT_SIZE})
+                page.wait_for_timeout(250)
+                row["text"] = page.evaluate("atelierAdaptProbe()")
+                shot("text-size")
+                cdp.send("Page.setFontSizes", {"fontSizes": {"standard": 16, "fixed": 13}})
+                cdp.detach()
+                page.wait_for_timeout(250)
+                row["text-undone"] = page.evaluate("atelierAdaptProbe()")
+            if "contrast" in args.adapt:
+                page.evaluate("atelierForcedSnapshot()")
+                for palette in ("light", "dark"):  # Windows offers light and dark contrast themes
+                    page.emulate_media(forced_colors="active", color_scheme=palette)
+                    page.wait_for_timeout(250)
+                    row[f"contrast-{palette}"] = page.evaluate("atelierForcedCheck()")
+                    shot(f"contrast-{palette}")
+        except Exception as exc:  # noqa: BLE001 - an adaptation that cannot run is noted, never the end of the capture
+            console.append(f"adaptations at {w}: {(str(exc).splitlines() or [type(exc).__name__])[0][:120]}")
+        finally:
+            ctx.close()
+        result[w] = row
+    return result
 
 
 def theme_setup(args, scheme: Optional[str]) -> Tuple[Dict, List[str]]:
@@ -2385,6 +2552,8 @@ def cmd_capture(args) -> int:
     direction, references = _context_inputs(args)
     args.direction_contract = direction  # capture traces direction findings to their rules on the live page
     accepted = load_accepted(args.accepted)  # before the browser starts: a typo found after the capture wastes it
+    if args.adapt == []:  # --adapt with no names: every adaptation
+        args.adapt = list(ADAPTATIONS)
     widths = [int(w) for w in args.widths.split(",")]
     seen: List[Tuple[str, int]] = []
     for sw, name, _action, _sel in args.state:
@@ -2416,7 +2585,7 @@ def cmd_capture(args) -> int:
     typed = typed_values(args.state_specs)
     ev = build_evidence(url, raw["viewports"], focus=raw["focus"], console=[redact(x, typed) for x in raw["console"]],
                         pseudo=raw["pseudo"], captures=raw["captures"], direction=direction, references=references,
-                        scheme=args.scheme, setup=setup, states=raw["states"])
+                        scheme=args.scheme, setup=setup, states=raw["states"], adaptations=raw["adaptations"])
     return _write_evidence(scrub(ev, typed), out, args.compare, accepted)
 
 
@@ -2913,7 +3082,9 @@ def describe_source(src: Optional[Dict]) -> str:
 # missing h1 as best practice).
 ACCESSIBILITY = {"contrast": "WCAG 1.4.3", "placeholder-contrast": "WCAG 1.4.3", "target-size": "WCAG 2.5.8",
                  "name": "WCAG 4.1.2", "focus": "WCAG 2.4.7", "headings": "heading structure, best practice",
-                 "lang": "WCAG 3.1.1", "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3, AAA"}
+                 "lang": "WCAG 3.1.1", "overflow": "WCAG 1.4.10", "reduced-motion": "WCAG 2.3.3, AAA",
+                 "text-spacing": "WCAG 1.4.12", "text-size": "the reader's text size, best practice (WCAG 1.4.4 is met by zoom)",
+                 "forced-colours": "contrast themes, best practice"}
 
 
 def accessibility_basis(f: Dict) -> Optional[str]:
@@ -4653,6 +4824,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     c.add_argument("--state", type=parse_state, action="append", default=[], help="WIDTH:NAME=[click|hover|focus:]SELECTOR")
     c.add_argument("--states", metavar="FILE", help="a JSON list of states with several steps each (fill, select, press, wait, ...)")
     c.add_argument("--pseudo-locale", action="store_true", help="also capture with text lengthened and accented")
+    c.add_argument("--adapt", nargs="*", choices=ADAPTATIONS, metavar="ADAPTATION",
+                   help="also capture under reader settings and report what each breaks: spacing (WCAG text spacing), "
+                        "text (the browser's text size doubled), contrast (light and dark contrast themes); none named: all three")
     c.add_argument("--no-reduced-motion", action="store_true")
     c.add_argument("--compare", help="a previous evidence.json: report resolved, new and persisting findings")
     c.add_argument("--no-trace", action="store_true",

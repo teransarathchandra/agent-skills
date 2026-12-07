@@ -38,6 +38,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 |---|---|
 | `capture <url> --out review/pass1` | Captures at each width, named states, reduced motion; `evidence.md` with computed contrast, focus, overflow, clipped text, target size, names, images, headings, token adherence, runtime errors, each marked measured or uncertain, plus pattern questions for the brief |
 | `capture … --pseudo-locale` | The page again with every string accented and about 40% longer: what breaks when it is translated |
+| `capture … --adapt` | The page as readers set their own browsers: WCAG text spacing, the browser's text size doubled, light and dark contrast themes. What each setting newly breaks (text cut off or overlapping, sideways scrolling, px text that ignores the reader, buttons that lose their edge, icons the theme cannot see), checked again with the setting removed so moving content is never blamed |
 | `capture … --compare review/pass0/evidence.json` | Resolved, new and persisting findings since the last pass |
 | `capture … --direction review/directions.json` | The page checked against the picked direction contract at every width: a conformance table (declared, rendered, result) and a finding for each aspect the build left, including a radius or shadow only the mobile layout renders |
 | `capture … --references review/references/*/evidence.json` | The build's anatomy (type sizes, colours, accent share, density, button styles, radii, gaps, line length) beside each reference site's, measured with the same tool |

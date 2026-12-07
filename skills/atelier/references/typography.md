@@ -25,6 +25,7 @@ Common defaults (the platform sans, Inter, Geist, Roboto, a popular geometric di
 - Adjacent steps must be clearly different; if two steps are less than about 1.15x apart they read as the same size set carelessly.
 - Marketing and editorial surfaces can use a wide ratio (dramatic display sizes). Tools and dashboards want a compact ratio, because most text sits in a narrow band.
 - Responsive display sizes use `clamp()` with a rem floor so text respects user zoom.
+- Set sizes in rem and never put a px size on the root: the reader's text size setting then scales the text. Leave room for WCAG text spacing (line height 1.5, letters 0.12em, words 0.16em): no fixed heights on boxes of text. `capture --adapt` checks both.
 
 ## Setting text
 

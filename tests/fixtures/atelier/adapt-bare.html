@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>No background anywhere</title>
+<style>
+  /* No element sets a background: the browser paints its canvas, white or the contrast theme's. */
+  body { margin: 24px; font: 16px Verdana, sans-serif; color: #1d1f1c; }
+  .white path { fill: #ffffff; }  /* planted: invisible on a white canvas, visible on a black one */
+  .pill { display: inline-block; padding: 4px 12px; background: #e8e1d0; color: #1d1f1c; border-radius: 999px; }
+</style>
+</head>
+<body>
+  <p>A <a class="pill" href="#tags">filled link</a> keeps the theme's link colour; it is not a control that loses its box.</p>
+  <svg class="white" role="img" aria-label="Badge" width="16" height="16"><path d="M0 0h16v16H0z"/></svg>
+</body>
+</html>

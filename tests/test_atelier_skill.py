@@ -82,7 +82,7 @@ class AtelierRegressions(unittest.TestCase):
     def test_measured_evidence_round(self):
         skill, critique = read("SKILL.md"), read("references/critique.md")
         for phrase in ["scripts/atelier.py capture", "--pseudo-locale", "--compare", "review/STATE.md",
-                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.10.0"', "compatibility:"]:
+                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.11.0"', "compatibility:"]:
             self.assertIn(phrase, skill)
         self.assertIn("evidence.md", critique)
         self.assertNotIn("sync_playwright", critique)  # one capture implementation, in scripts/

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adaptations fixture</title>
+<style>
+  body { margin: 0; font-family: Verdana, sans-serif; font-size: 1rem; background: #f4f1ea; color: #1d1f1c; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px; }
+  p { margin: 0 0 1rem; line-height: 1.4; }
+  /* Planted: a fixed height that hides overflow cuts the text when it needs more room. */
+  .card { height: 3.1rem; overflow: hidden; border: 1px solid #c9c2b0; padding: 4px 8px; margin-bottom: 1rem; }
+  /* Planted: a fixed height with visible overflow lets the text run into the next block. */
+  .teaser { height: 2.9rem; margin-bottom: 0; }
+  .after { margin: 0 0 1rem; }
+  /* Already truncated before any setting changes: never reported as new. */
+  .already { width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 1rem; }
+  /* A scroll container: the reader can scroll to the rest, so nothing is lost. */
+  .scroller { height: 3.1rem; overflow: auto; margin-bottom: 1rem; }
+  /* A scroll container inside a box that hides overflow: what grows past the box is still a scroll away. */
+  .frame { height: 64px; overflow: hidden; margin-bottom: 1rem; }
+  .frame-scroll { height: 56px; overflow: auto; }
+  /* Planted: px sizes ignore the reader's text size. */
+  .legal { font-size: 12px; line-height: 1.5; }
+  /* Planted: a toolbar that cannot wrap fits at 390 only until its text needs more room. */
+  .row { display: flex; gap: 12px; align-items: center; margin-bottom: 1rem; }
+  .btn { display: inline-block; padding: 8px 16px; font: 700 1rem Verdana, sans-serif; border: 0; }
+  .fill { background: #b4441c; color: #ffffff; }                                   /* planted: no border */
+  .edge { background: #b4441c; color: #ffffff; border: 2px solid transparent; }     /* the contrast-theme technique */
+  .ghost { background: none; color: #1d1f1c; border: 1px solid #1d1f1c; }
+  .row svg { flex: none; }
+  .dark-icon path { fill: #1d1f1c; }   /* planted: vanishes on a black contrast theme */
+  .pale-icon path { fill: #ffd400; }   /* planted: vanishes on a white contrast theme */
+  .own-icon { fill: currentColor; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mooring notices</h1>
+  <p>Notices are posted for every berth. Read them before you book, and again before you arrive.</p>
+  <div class="card" id="card">Winter rates apply from November to March on every pontoon.</div>
+  <p class="teaser" id="teaser">Night arrivals call the office on channel twelve before entering.</p>
+  <p class="after" id="after">The harbour gate locks at ten.</p>
+  <div class="scroller" id="scroller">Tide tables for the week are kept at the office and online for every berth.</div>
+  <div class="frame"><div class="frame-scroll" id="framed">Slipway bookings open a week ahead.</div></div>
+  <div class="already" id="already">A long berth name that is always shortened</div>
+  <div class="row">
+    <div class="btn fill" role="button" tabindex="0" id="book">Book</div>
+    <button class="btn edge" type="button" id="hold">Hold</button>
+    <button class="btn ghost" type="button" id="ask">Ask</button>
+    <button type="button" aria-label="Search" class="btn ghost" id="search"><svg class="dark-icon" width="16" height="16" aria-hidden="true"><path d="M0 0h16v16H0z"/></svg></button>
+    <svg class="pale-icon" role="img" aria-label="Warning" width="16" height="16"><path d="M0 0h16v16H0z"/></svg>
+    <svg class="own-icon" role="img" aria-label="Anchor" width="16" height="16"><path d="M0 0h16v16H0z"/></svg>
+  </div>
+  <p class="legal" id="legal">Berth holders accept the harbour bylaws, the fee schedule and the safety rules posted at the quay office, and agree to keep fenders and lines in good order at all times.</p>
+</main>
+</body>
+</html>
