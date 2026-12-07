@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
 ### Added
 - `atelier` 0.11.0, the page as its readers set it. Design and research: `docs/superpowers/specs/2026-12-07-atelier-user-adaptations.md`; tests: `tests/test_atelier_adapt.py` (a fixture with one planted defect per check beside near misses, a page under a content security policy, and a page with no background); validation: `docs/atelier/VALIDATION.md`.
   - `capture --adapt` loads the widest and narrowest widths again under each reader setting and reports what it newly breaks:
