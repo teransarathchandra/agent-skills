@@ -9,6 +9,7 @@ A Direction Brief says what the design should be; the contract says it in a form
 - What is checked
 - Colour schemes
 - Across routes
+- Inferring the contract a product keeps
 - Writing a good contract
 - Limits
 
@@ -87,6 +88,38 @@ Only colours can change per scheme: the role colours and `colours` (merged with 
 ## Across routes
 
 On one page a budget can hold while the product breaks it: four pages with four sizes each can still use eleven sizes in all. `survey` checks `type_sizes_max` and `controls_max` on the union of routes (survey.md). Write those budgets for the product, not for the busiest page.
+
+## Inferring the contract a product keeps
+
+An established product already has a contract: the values it repeats. `infer` measures it from captures instead of asking you to write it from memory.
+
+```bash
+python <skill>/scripts/atelier.py survey <url> --out review/survey --discover --widths 1440,390
+python <skill>/scripts/atelier.py infer review/survey --out review/inferred
+```
+
+It reads a survey folder, capture folders or evidence.json files (no browser), and writes three files to `--out`:
+
+- `directions.json`: the contract, valid and marked picked. Its `notes` say it was inferred; `infer` never overwrites a directions.json it did not write, so point `--out` at its own folder.
+- `inferred.md`: each field with its basis, the **outliers** (values used without repeating), and **what this contract flags today**: every route and width checked against it, exactly as `capture --direction` will.
+- `tokens.tokens.json`: the same system as Design Tokens (DTCG 2025.10: colours, faces, radii, the sizes kept at the widest width, the spacing base), for Style Dictionary or a design tool. The base scheme only; other schemes' colours are in directions.json.
+
+A value is part of the system when the product repeats it: on two or more routes, or more than once on one (two elements, at least 1% of a route's paint or text, 2% of its characters for a face). The largest size on a route and the face that sets it are its display, and kept. Everything else is an outlier. How each field is decided:
+
+| Field | Inferred as |
+|---|---|
+| `ground`, `ink`, `accent` | The page ground, commonest text colour and heaviest chromatic colour on most routes |
+| `on_accent`, `muted` | Text set on the accent; a neutral text colour that reads on the ground (3:1 or more) |
+| `colours` | Every other kept colour that is not a mix of two declared ones, named `text-1`, `fill-1`, `border-1`; by its custom property when every route defines one with that value on `:root` |
+| `display`, `body`, `mono` | Faces on every route; any other kept face is in `extra_faces` |
+| `type_sizes_max`, `controls_max` | The most kept sizes or button styles at one width |
+| `radii` | Kept rounded corners at any width; `[0]` when none repeats, so square corners stay checked |
+| `shadows`, `motion` | `none` with no shadow; `any` when heavy or coloured shadows repeat, otherwise `subtle`. Motion by the most animated elements on a route |
+| `spacing_base` | The largest of 8, 6 and 4 that holds 80% of stacked gaps; none when no base does |
+| `accent_budget` | The most accent any route's first viewport paints, rounded up to the next percent |
+| `schemes` | Colour overrides from captures in another scheme (survey `--schemes light,dark`) |
+
+`avoid` and `embrace` are never inferred: rejecting a pattern is a judgment. Before adopting the contract, review it with the product's owner: decide each outlier (fix it, or add it to the contract and say why), rename the colour roles, add the avoid and embrace lists, and copy the entry into `review/directions.json`. An as-built contract also enshrines the product's mistakes, so contrast and the other hygiene checks still apply. The outliers a budget absorbs (a stray size on a route under the size budget) are not flagged by the contract; inferred.md names them.
 
 ## Writing a good contract
 

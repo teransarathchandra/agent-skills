@@ -48,6 +48,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `network` rules in the states file | Loading, empty and error states: hold, fail or answer the page's API requests, or go offline, and measure what the product shows |
 | `dossier review` | One offline HTML record of the run: direction, brief, every pass with what it fixed, what is still open, conformance first against last, states, surveys, references and captures |
 | `survey <url> --routes /pricing /settings [--discover]` | Several routes of one product: type-size and button-style budgets across routes, findings seen on many routes, an inventory of one-offs, sign-in walls (`--storage-state` to survey signed in) |
+| `infer review/survey --out review/inferred` | The contract an existing product already keeps, measured from a survey or captures: its system values with the basis of each, the outliers it uses without repeating, what that contract flags on every route and width today, and the system as Design Tokens (DTCG 2025.10). No browser needed |
 | `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |
 | `vision ok=#30a46c danger=#e5484d …` | Planned status or chart colours that merge under simulated colour-vision deficiency |
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
@@ -70,7 +71,7 @@ The ledger is off until you start it (`ledger add --init`, or say yes when Ateli
 | `references/data-products.md` | Dashboards, tables, charts, tools |
 | `references/stack.md` | Platform features, frameworks, headless/component libraries, install policy, default-theme tells |
 | `references/patterns.md` | Before building and during critique: familiar patterns, in context |
-| `references/contract.md` | Writing the direction contract and reading its checks |
+| `references/contract.md` | Writing the direction contract, inferring one from an existing product, and reading its checks |
 | `references/survey.md` | Surveying several routes, themes and signed-in pages |
 | `references/states.md` | Menus, forms, and loading, empty and error states: the states file |
 | `references/ci.md` | Accepting a measured finding with its reason, and the CI gate |
