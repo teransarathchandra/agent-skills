@@ -324,11 +324,12 @@ Spec: [2026-12-07-atelier-user-adaptations.md](../superpowers/specs/2026-12-07-a
 | Near misses | Clean: text already truncated, a scroll container (alone and inside a box that hides overflow), a card stacked over text, transparent-border and bordered buttons, a `currentColor` icon, a decorative aria-hidden graphic, a filled link, and a white icon on a page with no background in the dark theme |
 | A content security policy | Text spacing applies under `style-src 'self'` |
 | Mutation testing | Each of 22 rules removed in turn; a test failed for each. One survived at first (a scroll container stopping the cut-off walk) until the fixture got a scroller inside a box that hides overflow |
+| Spacing on the real sites | Took on every text element of all four: no "not tested" note |
 | Spacing that does not take | An inline `line-height: 1.1 !important` is named; a layered `!important` is counted as not tested; `.firm.firm { letter-spacing: 0 !important }` is outranked by the sheet. Two cards sharing `div.twin`, one cut before the setting, one only by it: the second is found |
 | GOV.UK at 1440 and 390 | All text grows with the reader's size. One finding: at 390 the doubled text size scrolls sideways. 33 s with the adaptations, 18 s without |
 | react.dev | 0% of its text follows the reader's size (a px root), reported as uncertain. Four icons keep colours a contrast theme cannot see. The first run reported 13 text overlaps; a crop showed cards stacked behind an opaque phone mockup, which led to judging overlaps by what paints on top. None remain |
 | MDN | All text grows. Sideways scrolling at the doubled size at both widths, and one icon lost on white. The first run's 13 overlaps were text inside boxes that clip it, which led to clipping lines to what the reader sees |
-| Stripe | 6 text-size cut-offs and 2 overlaps, 1 text-spacing cut-off. In contrast themes, 4 buttons lose their edge and 14 icons are lost, among them the white arrow of the "Sign in" button on a white theme. At 390 the undo check left out 6 changes that stayed once the text size was restored (moving content). 102 s with the adaptations, 55 s without |
+| Stripe | 6 text-size cut-offs, 2 to 5 overlaps across runs (its animated content moves), 1 text-spacing cut-off. In contrast themes, 4 buttons lose their edge and 14 icons are lost, among them the white arrow of the "Sign in" button on a white theme. At 390 the undo check left out 6 changes that stayed once the text size was restored (moving content). 102 s with the adaptations, 55 s without |
 
 ### Not tested (0.11.0)
 
