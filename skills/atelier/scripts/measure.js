@@ -942,6 +942,8 @@
       if (ia < 0 && (stack[k] === A || A.contains(stack[k]))) ia = k;
       if (ib < 0 && (stack[k] === B || B.contains(stack[k]))) ib = k;
     }
+    // The stack leaves out pointer-events: none. Such text is still painted: without the stack, report the overlap.
+    if ((ia < 0 && getComputedStyle(A).pointerEvents === "none") || (ib < 0 && getComputedStyle(B).pointerEvents === "none")) return true;
     if (ia < 0 || ib < 0) return false; // one of them is not painted there at all
     var low = ia > ib ? A : B;
     for (var j = Math.min(ia, ib); j < Math.max(ia, ib); j++) {

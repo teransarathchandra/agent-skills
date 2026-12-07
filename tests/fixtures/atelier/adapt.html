@@ -11,7 +11,7 @@
   .card { height: 3.1rem; overflow: hidden; border: 1px solid #c9c2b0; padding: 4px 8px; margin-bottom: 1rem; }
   /* Planted: a fixed height with visible overflow lets the text run into the next block. */
   .teaser { height: 2.9rem; margin-bottom: 0; }
-  .after { margin: 0 0 1rem; }
+  .after { margin: 0 0 1rem; pointer-events: none; }  /* still text a reader sees */
   /* Already truncated before any setting changes: never reported as new. */
   .already { width: 90px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 1rem; }
   /* A scroll container: the reader can scroll to the rest, so nothing is lost. */

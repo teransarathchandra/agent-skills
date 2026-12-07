@@ -44,7 +44,9 @@ The probes behind this spec, in Chromium through Playwright:
 | The undo check: measure again with the setting removed; a finding must be absent before and after | **Built** | The same principle as 0.9's self-check: never blame the reader's setting for content that moves on its own |
 | px text as a share of characters, uncertain | **Built** | A fact about the design, not a WCAG failure (zoom still works), so it never fails the gate |
 | These checks cannot be accepted | **Built** | text-spacing is WCAG 1.4.12; the other two are accessibility in practice |
-| Scroll containers and fixed or sticky elements are not judged | **Built** | A reader can scroll to the rest; a fixed header overlaps text by design |
+| Scroll containers and fixed or sticky elements are not judged; each line is trimmed to what clipping ancestors show | **Built** | A reader can scroll to the rest; a fixed header overlaps text by design; text a box clips cannot overlap anything (13 false overlaps on MDN before this) |
+| Overlaps judged by what paints at the crossing point (`elementsFromPoint`): nothing opaque may lie between the two texts | **Built** | A card stacked over another hides the text below; react.dev's 13 overlaps were all such cards. Text with `pointer-events: none` is missing from that stack, so it is reported without the check |
+| An aria-hidden SVG outside any control is decoration and not judged | **Built** | Losing it loses nothing; an icon in a button is checked whatever its aria-hidden |
 | Full-page zoom to 200% and 400% | Not built | It is reflow, which `--widths 320` or 390 already measures |
 | `prefers-contrast: more` and `prefers-reduced-transparency` | Deferred | Few sites respond to them; there is nothing to measure unless the site opts in |
 | Icon fonts and CSS background images in contrast themes | Deferred | An icon font's glyph is text and is forced like text; background images need pixel sampling |
@@ -53,7 +55,7 @@ The probes behind this spec, in Chromium through Playwright:
 ## Acceptance
 
 - [x] A fixture plants one defect per check. Text spacing cuts a fixed-height card and pushes a non-wrapping toolbar sideways at 390. The doubled text size also overlaps a fixed-height teaser with the next block and leaves the px legal text at its size. A div button loses its boundary, a dark icon vanishes on black and a yellow icon on white. Each is found, at the right widths, and nothing else is.
-- [x] Near misses stay clean: a box already truncated before the setting, a scroll container, a transparent-border button, a bordered button, a `currentColor` icon, a filled link, and a white icon on a page with no background in the dark theme.
+- [x] Near misses stay clean: a box already truncated before the setting, a scroll container (alone and inside a box that hides overflow), a card stacked over text, a decorative graphic, a transparent-border button, a bordered button, a `currentColor` icon, a filled link, and a white icon on a page with no background in the dark theme.
 - [x] Text spacing applies under a content security policy that refuses inline styles.
 - [x] Without `--adapt` the evidence is unchanged.
 - [x] A theme that did not apply is said, never silently passed. A run that failed is a row, not a finding.
