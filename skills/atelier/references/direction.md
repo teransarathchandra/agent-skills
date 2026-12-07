@@ -65,6 +65,8 @@ Recommend one and say why. Whether to wait for a pick is decided in SKILL.md.
 
 With a person present, also render the three as a direction board ([evidence.md](evidence.md#direction-board)): each in its own faces and colours, with contrast pre-checks. Fix a failing palette before presenting it, and show the board image with the written directions so the pick is made by eye, not from hex codes.
 
+When the product already has pages (a refinement, or a redesign of something that runs), also try the three on it with `atelier.py tryon` ([evidence.md](evidence.md#try-on)): the real page in each direction, with what each would break there (text that fails contrast only in that direction, a face that cuts a label, how much of the first view is imagery no palette will touch). A direction that looks right as a specimen and fails on the product's own pages is fixed or dropped before anyone picks it. Unattended, read the try-on before choosing, and name what it showed in the paragraph that explains the choice.
+
 Good spread: one direction that sits close to the product's category expectations but executes them unusually well, one that leans into the product's most distinctive truth, and one that takes a bigger risk. A spread where all three would share one layout fails.
 
 ## Refinement brief

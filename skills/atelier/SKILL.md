@@ -40,8 +40,8 @@ Before building, capture at least two excellent live reference sites into `revie
 
 Write the directions to `review/directions.json` with each one's measurable stances (faces, palette, accent budget, type sizes, button styles, spacing base, radii, shadows, motion, avoid and embrace lists, and dark-theme colours when the product has one; [references/contract.md](references/contract.md)), and mark the chosen one `"picked": true`. That entry is the direction contract: from step 6 on, every capture checks the build against it.
 
-- **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), rendered as a direction board with contrast pre-checks (evidence.md), recommend one, and wait for their pick.
-- **Unattended:** see [Unattended runs](#unattended-runs).
+- **Person present:** present three genuinely different directions (different concepts, not three palettes on one layout), rendered as a direction board with contrast pre-checks (evidence.md) and, when the product already has pages, tried on them with `atelier.py tryon` (the real page in each direction, with what each would break there; evidence.md, "Try-on"), recommend one, and wait for their pick.
+- **Unattended:** see [Unattended runs](#unattended-runs). When the product has pages, read `tryon` before choosing.
 - **Refining an established product:** follow product.md's brand rules; the brief articulates the existing identity. Start the contract from `infer`'s measured one, never adopt it unreviewed: decide each outlier, rename the colour roles, and add the avoid and embrace lists.
 - **Refining with a person present:** the three directions keep the existing concept and brand and differ only in how they execute it (emphasis, layout, density). Never offer a replacement identity unless a redesign was requested.
 

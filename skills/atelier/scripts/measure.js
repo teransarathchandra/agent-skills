@@ -1057,6 +1057,271 @@
     return out;
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Try-on: a proposed direction painted onto the live page before anything is built. A simulation for choosing a
+  // direction, never evidence about the build: atelier.py decides every value; these two functions only read the page
+  // and apply what they are given, as inline !important styles (which beat the page's own rules) and one constructed
+  // stylesheet for pseudo-elements.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  var TRYON_COLOUR_PROPS = ["color", "background-color", "border-top-color", "border-right-color", "border-bottom-color",
+    "border-left-color", "outline-color", "text-decoration-color", "caret-color"];
+  var TRYON_SVG_PROPS = ["fill", "stroke"];
+  var TRYON_CORNERS = ["border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"];
+  var COLOUR_FN = /(rgba?|oklch|oklab|lab|lch|hsla?|color)\([^)]*\)/g;
+
+  /** Every element, inside open shadow roots too, with the roots met and the frames that cannot be reached. */
+  function tryonElements() {
+    var out = { els: [], roots: [document], frames: 0 };
+    (function walk(root) {
+      var all = root.querySelectorAll("*");
+      for (var i = 0; i < all.length; i++) {
+        var el = all[i];
+        out.els.push(el);
+        if (el.tagName === "IFRAME" || el.tagName === "FRAME") out.frames++;
+        if (el.shadowRoot) { out.roots.push(el.shadowRoot); walk(el.shadowRoot); }
+      }
+    })(document);
+    return out;
+  }
+
+  function rgbKey(c) { return c[0] + "," + c[1] + "," + c[2]; }
+
+  function painted(el, cs) {
+    var r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || cs.visibility === "hidden" || cs.display === "none") return 0;
+    return r.width * r.height;
+  }
+
+  /**
+   * What the page paints, for atelier.py to plan a try-on: each colour by how it is used (text by characters, fills by
+   * area, borders by length, the rest counted), each font family by characters and its largest size, and what a
+   * try-on cannot repaint (images, frames).
+   */
+  function atelierTryonScan() {
+    var t = tryonElements();
+    var vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var colours = {}, families = {}, gradients = 0, pseudos = 0;
+    // The first view as a 32 x 32 grid of points: imagery is the share of points some picture, video, canvas or
+    // background image covers, counted once however many overlap.
+    var GRID = 32, cells = new Array(GRID * GRID).fill(0), media_ = [];
+    function add(c, kind, w) {
+      if (!c || c[3] <= 0) return;
+      var k = hex(c);
+      var e = colours[k] || (colours[k] = { text: 0, fill: 0, border: 0, other: 0 });
+      e[kind] += w;
+    }
+    t.els.forEach(function (el) {
+      var cs = getComputedStyle(el);
+      if (cs.display === "none") return;
+      var area = painted(el, cs);
+      var text = ownText(el).length;
+      if (text) {
+        add(rgba(cs.color), "text", text);
+        var fam = firstFamily(cs.fontFamily), size = parseFloat(cs.fontSize) || 0;
+        var f = families[fam] || (families[fam] = { chars: 0, maxSize: 0, headingChars: 0 });
+        f.chars += text;
+        f.maxSize = Math.max(f.maxSize, size);
+        if (/^H[1-4]$/.test(el.tagName) || size >= 24) f.headingChars += text;
+      }
+      add(rgba(cs.backgroundColor), "fill", area);
+      ["Top", "Right", "Bottom", "Left"].forEach(function (s) {
+        var w = parseFloat(cs["border" + s + "Width"]) || 0;
+        if (w > 0) add(rgba(cs["border" + s + "Color"]), "border", w * (s === "Top" || s === "Bottom" ? el.offsetWidth : el.offsetHeight));
+      });
+      if (el instanceof SVGElement) TRYON_SVG_PROPS.forEach(function (p) { add(rgba(cs.getPropertyValue(p)), "other", 1); });
+      ["background-image", "box-shadow", "text-shadow"].forEach(function (p) {
+        var v = cs.getPropertyValue(p);
+        if (!v || v === "none" || v.indexOf("url(") !== -1) return;
+        if (p === "background-image") gradients++;
+        (v.match(COLOUR_FN) || []).forEach(function (c) { add(rgba(c), "other", 1); });
+      });
+      ["::before", "::after"].forEach(function (p) {
+        var ps = getComputedStyle(el, p);
+        if (!ps.content || ps.content === "none" || ps.content === "normal") return;
+        pseudos++;
+        add(rgba(ps.color), "other", 1);
+        add(rgba(ps.backgroundColor), "other", 1);
+      });
+      // What a try-on leaves as it is: pictures, video, canvas and background images, by their share of the first view.
+      var media = /^(IMG|VIDEO|CANVAS|PICTURE|IFRAME|OBJECT|EMBED)$/.test(el.tagName) || (el.tagName === "image" && el instanceof SVGElement)
+        || (cs.backgroundImage && cs.backgroundImage.indexOf("url(") !== -1);
+      if (media && area && +cs.opacity > 0) {
+        var r = el.getBoundingClientRect(), hit = 0;
+        for (var gy = 0; gy < GRID; gy++) for (var gx = 0; gx < GRID; gx++) {
+          var x = (gx + 0.5) * vw / GRID, y = (gy + 0.5) * vh / GRID;
+          if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) { cells[gy * GRID + gx] = 1; hit++; }
+        }
+        if (hit) media_.push({ selector: selectorOf(el), share: hit / (GRID * GRID) });
+      }
+    });
+    var covered = cells.reduce(function (a, b) { return a + b; }, 0);
+    media_.sort(function (a, b) { return b.share - a.share; });
+    return { colours: colours, families: families, imageShare: covered / (GRID * GRID), imagery: media_.slice(0, 3),
+             gradients: gradients, pseudos: pseudos, frames: t.frames, shadowRoots: t.roots.length - 1 };
+  }
+
+  /** "rgba(r, g, b, a)" with the plan's colour for c, or null when the plan keeps c. */
+  function remapped(plan, c) {
+    if (!c || c[3] <= 0) return null;
+    var to = plan.colours[hex(c)];
+    if (!to) return null;
+    var n = rgba(to);
+    return "rgba(" + n[0] + ", " + n[1] + ", " + n[2] + ", " + c[3] + ")";
+  }
+
+  /**
+   * Whether the surface right behind el is a colour the plan keeps (a status or brand fill no role owns). Text and
+   * icons on such a surface keep their colour too: a pair the direction does not own stays a pair, so a white label on
+   * a green button is not turned into the direction's ground on that green.
+   */
+  function onKeptSurface(plan, el) {
+    for (var n = el; n && n.nodeType === 1; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null) {
+      var c = rgba(getComputedStyle(n).backgroundColor);
+      if (c && c[3] >= 0.5) return !plan.colours[hex(c)];
+    }
+    return false;
+  }
+
+  function remapList(plan, value, counts) {
+    return value.replace(COLOUR_FN, function (fn) {
+      var c = rgba(fn), to = remapped(plan, c);
+      if (c && c[3] > 0) counts[to ? "mapped" : "kept"]++;
+      return to || fn;
+    });
+  }
+
+  function cornerTo(plan, value, el) {
+    var px = parseFloat(value) || 0;
+    if (px <= 0) return null;
+    var r = el.getBoundingClientRect();
+    var round = /%$/.test(value.split(" ")[0]) ? parseFloat(value) >= 50 : px >= Math.min(r.width, r.height) / 2 - 1;
+    var allowed = plan.radii;
+    if (round && allowed.indexOf("pill") !== -1) return null;
+    var nums = allowed.filter(function (a) { return typeof a === "number"; });
+    if (!nums.length) return "0px";
+    if (round) return Math.max.apply(null, nums) + "px";
+    var best = nums.reduce(function (b, a) { return Math.abs(a - px) < Math.abs(b - px) ? a : b; }, nums[0]);
+    return best === px ? null : best + "px";
+  }
+
+  /**
+   * Paint the plan onto the page: colours by the plan's map (alpha kept), faces by family, corners to the nearest
+   * allowed radius, shadows removed when the direction has none. Transitions are switched off first so nothing is
+   * caught halfway. Returns what was changed and what was left, for the coverage line of the try-on.
+   */
+  function atelierTryonApply(plan) {
+    var t = tryonElements();
+    var counts = { elements: 0, textMapped: 0, textKept: 0, fillMapped: 0, fillKept: 0, mapped: 0, kept: 0,
+                   faces: 0, corners: 0, shadows: 0, pseudoRules: 0 };
+    var still = "*, *::before, *::after { transition: none !important; }";
+    var rules = [], seq = 0;
+    // Read everything before painting anything. Once a parent is painted its children inherit the new colour and
+    // face, which would read as colours the plan does not know, or map a second time.
+    var reads = t.els.map(function (el) {
+      var cs = getComputedStyle(el);
+      if (cs.display === "none") return null;
+      var r = { keep: onKeptSurface(plan, el), text: ownText(el).length, area: painted(el, cs), props: {}, svg: {},
+                bg: cs.backgroundImage, shadows: {}, filter: cs.filter, family: firstFamily(cs.fontFamily),
+                size: parseFloat(cs.fontSize) || 0, corners: {}, pseudo: [] };
+      TRYON_COLOUR_PROPS.forEach(function (p) { r.props[p] = cs.getPropertyValue(p); });
+      if (el instanceof SVGElement) TRYON_SVG_PROPS.forEach(function (p) { r.svg[p] = cs.getPropertyValue(p); });
+      ["box-shadow", "text-shadow"].forEach(function (p) { r.shadows[p] = cs.getPropertyValue(p); });
+      if (plan.radii) TRYON_CORNERS.forEach(function (p) { r.corners[p] = cornerTo(plan, cs.getPropertyValue(p), el); });
+      ["::before", "::after"].concat(/^(INPUT|TEXTAREA)$/.test(el.tagName) ? ["::placeholder"] : []).forEach(function (p) {
+        var ps = getComputedStyle(el, p);
+        if (p !== "::placeholder" && (!ps.content || ps.content === "none" || ps.content === "normal")) return;
+        var decl = [];
+        ["color", "background-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color"].forEach(function (prop) {
+          var to = remapped(plan, rgba(ps.getPropertyValue(prop)));
+          if (to) decl.push(prop + ": " + to + " !important");
+        });
+        if (decl.length) r.pseudo.push({ p: p, decl: decl });
+      });
+      return r;
+    });
+    t.els.forEach(function (el, idx) {
+      var r = reads[idx];
+      if (!r) return;
+      var touched = false;
+      var set = function (prop, value) { el.style.setProperty(prop, value, "important"); touched = true; };
+      TRYON_COLOUR_PROPS.forEach(function (p) {
+        var c = rgba(r.props[p]), to = p === "color" && r.keep ? null : remapped(plan, c);
+        if (to) set(p, to);
+        if (!c || c[3] <= 0) return;
+        if (p === "color" && r.text) counts[to ? "textMapped" : "textKept"] += r.text;
+        if (p === "background-color" && r.area) counts[to ? "fillMapped" : "fillKept"] += r.area;
+        counts[to ? "mapped" : "kept"]++;
+      });
+      Object.keys(r.svg).forEach(function (p) {
+        var c = rgba(r.svg[p]), to = r.keep ? null : remapped(plan, c);
+        if (to) set(p, to);
+        if (c && c[3] > 0) counts[to ? "mapped" : "kept"]++;
+      });
+      if (r.bg && r.bg !== "none" && r.bg.indexOf("url(") === -1) {
+        var nb = remapList(plan, r.bg, counts);
+        if (nb !== r.bg) set("background-image", nb);
+      }
+      Object.keys(r.shadows).forEach(function (p) {
+        var v = r.shadows[p];
+        if (!v || v === "none") return;
+        if (plan.shadows === "none") { set(p, "none"); counts.shadows++; return; }
+        var nv = remapList(plan, v, counts);
+        if (nv !== v) set(p, nv);
+      });
+      if (plan.shadows === "none" && r.filter && r.filter.indexOf("drop-shadow(") !== -1) {
+        set("filter", r.filter.replace(/drop-shadow\((?:[^()]|\([^()]*\))*\)/g, "").trim() || "none");
+        counts.shadows++;
+      }
+      var face = plan.faces[r.family];
+      if (face) {
+        set("font-family", face.split && (/^H[1-4]$/.test(el.tagName) || r.size >= 24) ? face.split : face.to);
+        if (r.text) counts.faces += r.text;
+      }
+      Object.keys(r.corners).forEach(function (p) {
+        if (r.corners[p]) { set(p, r.corners[p]); counts.corners++; }
+      });
+      r.pseudo.forEach(function (ps) {
+        if (!el.hasAttribute("data-atelier-tryon")) el.setAttribute("data-atelier-tryon", String(++seq));
+        rules.push({ root: el.getRootNode(), css: '[data-atelier-tryon="' + el.getAttribute("data-atelier-tryon") + '"]' + ps.p + " { " + ps.decl.join("; ") + "; }" });
+        counts.pseudoRules++;
+      });
+      if (touched) counts.elements++;
+    });
+    // One constructed sheet per root: a content security policy that refuses <style> cannot refuse it.
+    t.roots.forEach(function (root) {
+      try {
+        var sheet = new CSSStyleSheet();
+        sheet.replaceSync([still].concat(rules.filter(function (r) { return r.root === root; }).map(function (r) { return r.css; })).join("\n"));
+        root.adoptedStyleSheets = (root.adoptedStyleSheets || []).concat([sheet]);
+      } catch (e) { /* a root that takes no sheets keeps its pseudo-elements */ }
+    });
+    counts.shadowRoots = t.roots.length - 1;
+    counts.frames = t.frames;
+    return counts;
+  }
+
+  /** Whether each named family renders as itself, not a fallback: its width beside two different generic faces. */
+  function atelierFaceAvailable(names) {
+    var c = document.createElementNS("http://www.w3.org/1999/xhtml", "canvas").getContext("2d");
+    var s = "mmmmmmmmmmlli WwQq 0123456789";
+    var out = {};
+    names.forEach(function (n) {
+      var same = true;
+      ["monospace", "serif"].forEach(function (g) {
+        c.font = "72px " + g;
+        var base = c.measureText(s).width;
+        c.font = '72px "' + n.replace(/"/g, "") + '", ' + g;
+        if (c.measureText(s).width !== base) same = false;
+      });
+      out[n] = !same;
+    });
+    return out;
+  }
+
+  window.atelierTryonScan = atelierTryonScan;
+  window.atelierTryonApply = atelierTryonApply;
+  window.atelierFaceAvailable = atelierFaceAvailable;
   window.atelierAdaptProbe = atelierAdaptProbe;
   window.atelierSpacingHeld = atelierSpacingHeld;
   window.atelierForcedSnapshot = atelierForcedSnapshot;

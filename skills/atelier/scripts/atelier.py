@@ -956,20 +956,27 @@ def declared_colours(d: Dict, tokens: Dict[str, Sequence[int]]) -> Tuple[Dict[st
     return out, missing
 
 
+def mix_position(colour: str, p: str, q: str) -> Optional[Tuple[float, float]]:
+    """Where `colour` sits on the line from p to q in sRGB, the way alpha mixes (0 at p, 1 at q), and how far it is from
+    that line in OKLab. None when p and q are one colour. The palette check and try-on share this definition of a mix."""
+    rgb, a, b = hex_to_rgb(colour), hex_to_rgb(p), hex_to_rgb(q)
+    d = [b[j] - a[j] for j in range(3)]
+    norm = sum(x * x for x in d)
+    if not norm:
+        return None
+    t = max(0.0, min(1.0, sum((rgb[j] - a[j]) * d[j] for j in range(3)) / norm))
+    return t, delta_e(rgb, [a[j] + t * d[j] for j in range(3)])
+
+
 def in_palette(colour: str, palette: Sequence[str], tolerance: float = 0.03) -> bool:
     """A declared colour, or a mix of two declared colours (a tint, hairline or hover made with alpha)."""
     rgb = hex_to_rgb(colour)
-    rgbs = [hex_to_rgb(p) for p in palette]
-    if any(delta_e(rgb, p) <= tolerance for p in rgbs):
+    if any(delta_e(rgb, hex_to_rgb(p)) <= tolerance for p in palette):
         return True
-    for i, p in enumerate(rgbs):
-        for q in rgbs[i + 1:]:
-            d = [q[j] - p[j] for j in range(3)]
-            norm = sum(x * x for x in d)
-            if not norm:
-                continue
-            t = max(0.0, min(1.0, sum((rgb[j] - p[j]) * d[j] for j in range(3)) / norm))  # alpha mixes in sRGB
-            if delta_e(rgb, [p[j] + t * d[j] for j in range(3)]) <= tolerance:
+    for i, p in enumerate(palette):
+        for q in palette[i + 1:]:
+            pos = mix_position(colour, p, q)
+            if pos and pos[1] <= tolerance:
                 return True
     return False
 
@@ -4828,6 +4835,487 @@ def cmd_sheet(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Try-on: every proposed direction painted onto the product's own page before anything is built. The page keeps its
+# layout and content; the direction brings its colours, faces, corners and shadows. A simulation for choosing, written
+# to tryon.json (never evidence.json), so nothing in it can reach `check`, `--compare`, accepted.json or the ledger.
+# ---------------------------------------------------------------------------------------------------------------------
+
+TRYON_ROLES = ("ground", "ink", "muted", "accent", "on_accent")
+TRYON_TOLERANCE = 0.03  # the palette check's: within it a colour is the role, or a mix of two roles
+TRYON_CAP = 8  # findings listed per direction and width
+MONO_FAMILY = re.compile(r"mono|code|courier|consol|menlo", re.I)
+NEUTRAL_CHROMA = 0.04  # OKLCH chroma under which a colour is a grey: a step on the ladder from ground to ink
+
+
+def _mix(p: str, q: str, t: float) -> str:
+    a, b = hex_to_rgb(p), hex_to_rgb(q)
+    return rgb_to_hex([a[j] + t * (b[j] - a[j]) for j in range(3)])
+
+
+def _dark_on_light(ground: str, ink: str) -> bool:
+    return oklch(hex_to_rgb(ink))[0] < oklch(hex_to_rgb(ground))[0]
+
+
+def _shift(colour: str, src: str, tgt: str, flip: bool) -> str:
+    """`colour` moved with its role: the same OKLab offset from the target as it had from the source. Lightness turns
+    over when the direction inverts the page (dark ink on light becomes light on dark), so a card a little darker than a
+    light ground becomes a little lighter than a dark one: raised either way."""
+    c, s, t = (rgb_to_oklab(hex_to_rgb(x)) for x in (colour, src, tgt))
+    lin = oklab_to_linear(t[0] + (c[0] - s[0]) * (-1 if flip else 1), t[1] + c[1] - s[1], t[2] + c[2] - s[2])
+    return rgb_to_hex([_enc(x) for x in lin])
+
+
+def tryon_targets(src: Dict[str, str], d: Dict) -> Tuple[Dict[str, str], List[str]]:
+    """The direction's colour for each of the product's roles, deriving what the direction leaves open, with a note
+    for each derivation and for a role the direction has that the product does not."""
+    tgt = {k: d[k] for k in TRYON_ROLES if _is_hex(d.get(k))}
+    notes: List[str] = []
+    if "muted" in src and "muted" not in tgt:
+        pos = mix_position(src["muted"], src["ground"], src["ink"])
+        t = pos[0] if pos else 0.6
+        tgt["muted"] = _mix(tgt["ground"], tgt["ink"], t)
+        notes.append(f"muted text derived as {round(t * 100)}% of the way from ground to ink, as the product's is: {tgt['muted']}")
+    if "accent" in src and "accent" not in tgt:
+        tgt["accent"] = tgt["ink"]
+        notes.append("the direction has no accent, so the product's accent becomes the ink")
+    if "on_accent" in src and "on_accent" not in tgt:
+        tgt["on_accent"] = best_on(tgt["accent"], [tgt["ground"], tgt["ink"], "#ffffff", "#000000"])[0]
+        notes.append(f"text on the accent set to {tgt['on_accent']}, the most legible of ground, ink, white and black")
+    if "accent" in d and "accent" not in src:
+        notes.append("the page has no accent colour today, so the direction's accent has nowhere to land")
+    return tgt, notes
+
+
+def remap_colour(colour: str, src: Dict[str, str], tgt: Dict[str, str], tolerance: float = TRYON_TOLERANCE) -> Optional[Tuple[str, str]]:
+    """The direction's colour for one the page paints, and how it was found: the role it is (moved with that role), or
+    a mix of two roles (the same mix of the direction's two). None: the colour has no role here (a status colour, a
+    brand mark's) and stays as it is."""
+    roles = [r for r in TRYON_ROLES if r in src and r in tgt]
+    rgb = hex_to_rgb(colour)
+    flip = _dark_on_light(src["ground"], src["ink"]) != _dark_on_light(tgt["ground"], tgt["ink"])
+    best: Optional[Tuple[float, str, str]] = None
+    for r in roles:
+        e = delta_e(rgb, hex_to_rgb(src[r]))
+        if e <= tolerance and (best is None or e < best[0]):
+            best = (e, _shift(colour, src[r], tgt[r], flip) if e > 0.002 else tgt[r], r)
+    for i, a in enumerate(roles):
+        for b in roles[i + 1:]:
+            pos = mix_position(colour, src[a], src[b])
+            if pos and 0 < pos[0] < 1 and pos[1] <= tolerance and (best is None or pos[1] < best[0] - 0.002):
+                best = (pos[1], _mix(tgt[a], tgt[b], pos[0]), f"{round(pos[0] * 100)}% {a} to {b}")
+    if best:
+        return best[1], best[2]
+    return neutral_step(colour, src, tgt)
+
+
+def neutral_step(colour: str, src: Dict[str, str], tgt: Dict[str, str]) -> Optional[Tuple[str, str]]:
+    """A grey no role or mix explains (a heading darker than the body ink, a rule lighter than the ground) keeps its
+    place on the ladder from ground to ink, extended past either end: its lightness relative to those two, carried to
+    the direction's ground and ink. So a heading darker than the ink on white becomes brighter than the ink on black.
+    A grey is under NEUTRAL_CHROMA, or tinted as the product's own ink is (a slate system): within 30 degrees of its hue
+    and at most 0.02 more chroma. A navy panel richer than that is a brand colour and stays."""
+    L, C, H = oklch(hex_to_rgb(colour))
+    _, ic, ih = oklch(hex_to_rgb(src["ink"]))
+    tinted = ic >= NEUTRAL_CHROMA / 2 and C <= ic + 0.02 and min(abs(H - ih), 360 - abs(H - ih)) <= 30
+    if C >= NEUTRAL_CHROMA and not tinted:
+        return None
+    g, i = rgb_to_oklab(hex_to_rgb(src["ground"])), rgb_to_oklab(hex_to_rgb(src["ink"]))
+    if abs(i[0] - g[0]) < 0.1:
+        return None  # ground and ink too close to make a ladder
+    t = (L - g[0]) / (i[0] - g[0])
+    tg, ti = rgb_to_oklab(hex_to_rgb(tgt["ground"])), rgb_to_oklab(hex_to_rgb(tgt["ink"]))
+    k = max(0.0, min(1.0, t))
+    lab = (max(0.0, min(1.0, tg[0] + t * (ti[0] - tg[0]))), tg[1] + k * (ti[1] - tg[1]), tg[2] + k * (ti[2] - tg[2]))
+    return rgb_to_hex([_enc(x) for x in oklab_to_linear(*lab)]), f"grey, {round(t * 100)}% of the way from ground to ink"
+
+
+def _generic(name: str, role: str) -> str:
+    if role == "mono":
+        return "monospace"
+    low = name.lower()
+    return "serif" if ("serif" in low and "sans" not in low) or low in {"georgia", "times new roman", "garamond"} else "sans-serif"
+
+
+def tryon_faces(families: Dict[str, Dict], d: Dict) -> Tuple[Dict[str, Dict], Dict[str, str], List[str]]:
+    """Which of the page's families become which of the direction's faces: the family setting the most text is the
+    body; the one setting the most headings is the display (when one family sets both, headings and text of 24px or
+    more take the display face); a monospace family becomes `mono`. Other families (icon fonts, a logo's) stay.
+    Returns the plan's faces, {page family: role}, and notes."""
+    notes: List[str] = []
+    text = {f: v for f, v in families.items() if v.get("chars")}
+    mono = {f for f in text if MONO_FAMILY.search(f) or f.lower() == "monospace"}
+    prose = {f: v for f, v in text.items() if f not in mono}
+    roles: Dict[str, str] = {}
+    faces: Dict[str, Dict] = {}
+    if prose:
+        body = max(prose, key=lambda f: (prose[f]["chars"], f))
+        display = max(prose, key=lambda f: (prose[f].get("headingChars", 0), f))
+        if not prose[display].get("headingChars"):
+            display = body
+        roles[body] = "body"
+        if display != body:
+            roles[display] = "display"
+        want_body, want_display = d.get("body"), d.get("display") or d.get("body")
+        if want_body:
+            split = None
+            if display == body and d.get("display") and d["display"] != want_body:
+                split = _font_stack(d["display"], _generic(d["display"], "display"))
+                roles[body] = "body and display"
+            faces[body] = {"to": _font_stack(want_body, _generic(want_body, "body")), "split": split}
+        if display != body and want_display:
+            faces[display] = {"to": _font_stack(want_display, _generic(want_display, "display")), "split": None}
+    if d.get("mono"):
+        for f in mono:
+            roles[f] = "mono"
+            faces[f] = {"to": _font_stack(d["mono"], "monospace"), "split": None}
+    left = sorted(f for f in text if f not in faces)
+    if left:
+        notes.append("kept as they are: " + ", ".join(left))
+    return faces, roles, notes
+
+
+def tryon_source(hexes: Dict[str, str], basis: Dict[str, str], m: Dict) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """The product's role colours: infer's, plus the two small roles one page can carry under infer's share threshold.
+    Text set on the accent is `on_accent`, and the commonest neutral text on the ground quieter than the ink is `muted`.
+    Left out, a button's white label would stay white on a pale accent and read as the direction's failure."""
+    src = {k: v for k, v in hexes.items() if k in TRYON_ROLES}
+    basis = {k: v for k, v in basis.items() if k in TRYON_ROLES}
+    on: Dict[str, float] = {}
+    quiet: Dict[str, float] = {}
+    for g in m.get("text", []):
+        if not (_is_hex(g.get("fg")) and _is_hex(g.get("bg"))):
+            continue
+        fg, bg = rgb_to_hex(hex_to_rgb(g["fg"])), hex_to_rgb(g["bg"])
+        if "accent" in src and delta_e(bg, hex_to_rgb(src["accent"])) <= TRYON_TOLERANCE:
+            on[fg] = on.get(fg, 0) + g.get("chars", 0)
+        elif delta_e(bg, hex_to_rgb(src["ground"])) <= 0.06 and oklch(hex_to_rgb(fg))[1] < 0.06 \
+                and delta_e(hex_to_rgb(fg), hex_to_rgb(src["ink"])) > TRYON_TOLERANCE \
+                and contrast_ratio(hex_to_rgb(fg), hex_to_rgb(src["ground"])) < contrast_ratio(hex_to_rgb(src["ink"]), hex_to_rgb(src["ground"])):
+            quiet[fg] = quiet.get(fg, 0) + g.get("chars", 0)
+    if on and "on_accent" not in src:
+        src["on_accent"] = max(on, key=lambda c: (on[c], c))
+        basis["on_accent"] = "the commonest text set on the accent on this page"
+    if quiet and "muted" not in src:
+        src["muted"] = max(quiet, key=lambda c: (quiet[c], c))
+        basis["muted"] = "the commonest neutral text on the ground quieter than the ink, on this page"
+    return src, basis
+
+
+def tryon_plan(scan: Dict, src: Dict[str, str], d: Dict) -> Tuple[Dict, Dict]:
+    """The plan atelierTryonApply() paints, and what it means for the report: the role targets, the faces, and the
+    heaviest colours left as they are."""
+    tgt, notes = tryon_targets(src, d)
+    colours: Dict[str, str] = {}
+    kept: List[Tuple[float, str, str]] = []
+    how: Dict[str, str] = {}
+    for c, use in (scan.get("colours") or {}).items():
+        if not _is_hex(c):
+            continue
+        r = remap_colour(c, src, tgt)
+        if r:
+            colours[c] = r[0]
+            how[c] = r[1]
+        else:
+            weight = use.get("text", 0) * 40 + use.get("fill", 0) + use.get("border", 0) + use.get("other", 0)
+            kind = max(("text", "fill", "border", "other"), key=lambda k: use.get(k, 0))
+            kept.append((weight, c, kind))
+    faces, roles, face_notes = tryon_faces(scan.get("families") or {}, d)
+    plan = {"colours": colours, "faces": faces, "radii": d.get("radii"), "shadows": "none" if d.get("shadows") == "none" else None}
+    kept.sort(reverse=True)
+    info = {"targets": tgt, "notes": notes + face_notes, "face_roles": roles, "how": how,
+            "kept": [{"colour": c, "use": k} for _, c, k in kept[:TRYON_CAP]], "kept_count": len(kept)}
+    return plan, info
+
+
+def tryon_fit(before: Dict, after: Dict, width: int) -> List[Dict]:
+    """Text the direction's faces newly cut off or overlap (compared by element, as the adaptations are), and overflow
+    they cause. A measured fact about this page in this direction; still a simulation, so it is never gated."""
+    def cid(c): return c.get("i", c["selector"])
+    def oid(o): return (o.get("ia", o["a"]), o.get("ib", o["b"]))
+    cut0 = {cid(c) for c in before.get("cut", [])}
+    over0 = {oid(o) for o in before.get("overlaps", [])}
+    out: List[Dict] = []
+    for c in [c for c in after.get("cut", []) if cid(c) not in cut0][:TRYON_CAP]:
+        out.append(_finding("tryon-fit", "measured", width, f"text is cut off: {c['lost']}px of \"{c['text']}\" hidden by "
+                            + ("its own box" if c["by"] == "itself" else f"`{c['by']}`"), c["selector"],
+                            key=f"tryon-fit|cut|{c['selector']}"))
+    for o in [o for o in after.get("overlaps", []) if oid(o) not in over0][:TRYON_CAP]:
+        out.append(_finding("tryon-fit", "measured", width, f"text overlaps other text: \"{o['aText']}\" and \"{o['bText']}\" (`{o['b']}`)",
+                            o["a"], key=f"tryon-fit|overlap|{o['a']}|{o['b']}"))
+    if after.get("overflow") and not before.get("overflow"):
+        out.append(_finding("tryon-fit", "measured", width, f"the page now scrolls sideways ({after['overflow'].get('scrollWidth')}px wide)",
+                            key=f"tryon-fit|overflow|{width}"))
+    return out
+
+
+def load_directions(path: str) -> List[Dict]:
+    """Every direction in a directions file (one object or a list), each validated as the contract is."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        sys.exit(f"{path}: {e}")
+    items = data if isinstance(data, list) else [data]
+    if not items or not all(isinstance(d, dict) for d in items):
+        sys.exit(f"{path}: must be a direction object or a list of them")
+    errs = [e for d in items for e in validate_direction(d)]
+    if errs:
+        sys.exit(f"{path}:\n  " + "\n  ".join(errs))
+    return items
+
+
+def _contrast_only(findings: Sequence[Dict]) -> List[Dict]:
+    return [f for f in findings if f["check"] in ("contrast", "placeholder-contrast")]
+
+
+def _webfont_urls(names: Iterable[str]) -> List[str]:
+    urls = []
+    for f in sorted({n for n in names if n and n.lower() not in SYSTEM_FONTS}):
+        urls.append("https://fonts.googleapis.com/css2?family=" + urllib.parse.quote(f).replace("%20", "+") + ":wght@400;700&display=block")
+    return urls
+
+
+def tryon_page(browser, url: str, w: int, args, opts: Dict, init: Optional[str], script: str, shot: Path,
+               src: Optional[Dict[str, str]] = None, d: Optional[Dict] = None) -> Dict:
+    """One width of the page, as it is (no direction) or in a direction: the screenshot, its measurement and, in a
+    direction, the plan, what it changed and what it broke."""
+    ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **opts)
+    try:
+        if init:
+            ctx.add_init_script(init)
+        page = ctx.new_page()
+        page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+        _settle(page, args.settle)
+        page.evaluate(script)
+        row: Dict = {}
+        if d is not None and src is not None:
+            before = page.evaluate("atelierAdaptProbe(true)")
+            scan = page.evaluate("atelierTryonScan()")
+            plan, info = tryon_plan(scan, src, d)
+            named = [n for n in (d.get("display"), d.get("body"), d.get("mono")) if n]
+            if not args.offline:
+                page.evaluate("""urls => Promise.all(urls.map(u => new Promise(res => {
+                    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = u;
+                    l.onload = l.onerror = () => res(); document.head.appendChild(l); setTimeout(res, 8000); })))""",
+                              _webfont_urls(named))
+            applied = page.evaluate("p => atelierTryonApply(p)", plan)
+            page.evaluate("""names => Promise.all(names.flatMap(n => ['400', '700'].map(wt =>
+                document.fonts.load(wt + ' 16px "' + n.replace(/"/g, '') + '"').catch(() => null))))
+                .then(() => document.fonts.ready).then(() => true)""", named)
+            page.wait_for_timeout(300)
+            after = page.evaluate("atelierAdaptProbe(false)")
+            avail = page.evaluate("n => atelierFaceAvailable(n)", named)
+            row.update(info=info, applied=applied, faces={n: bool(avail.get(n)) for n in named},
+                       fit=tryon_fit(before, after, w), image_share=scan.get("imageShare", 0), imagery=scan.get("imagery", []),
+                       gradients=scan.get("gradients", 0), frames=scan.get("frames", 0))
+        m = page.evaluate("atelierMeasure()")
+        page.screenshot(path=str(shot.with_name(f"{shot.stem}-view.png")))  # the first view, for the board
+        page.screenshot(path=str(shot), full_page=True)
+        row["contrast"] = _contrast_only(analyse_viewport(m, w))
+        row["shot"] = shot.name
+        return row
+    finally:
+        ctx.close()
+
+
+def _coverage(applied: Dict) -> Tuple[Optional[float], Optional[float]]:
+    t = applied.get("textMapped", 0) + applied.get("textKept", 0)
+    f = applied.get("fillMapped", 0) + applied.get("fillKept", 0)
+    return (applied.get("textMapped", 0) / t if t else None), (applied.get("fillMapped", 0) / f if f else None)
+
+
+def tryon_new_contrast(row: Dict, original: Dict) -> List[Dict]:
+    """Contrast failures in the direction on elements that pass as built: the direction's own. A failure the page
+    already has (text over a picture measured on the colour behind it) is not the direction's."""
+    before = {f["where"] for f in original["contrast"]}
+    return [f for f in row["contrast"] if f["where"] not in before]
+
+
+def tryon_lines(row: Dict, original: Dict) -> List[str]:
+    """The pre-flight for one direction at one width, as short lines for tryon.md and the board."""
+    lines: List[str] = []
+    new = tryon_new_contrast(row, original)
+    n, n0 = len(row["contrast"]), len(original["contrast"])
+    if new:
+        lines.append(f"Contrast: {len(new)} text group(s) fail that pass as built ({n} fail in all, {n0} as built). "
+                     + "; ".join(f["what"].split(", \"")[0] + f" `{f['where']}`" for f in new[:3]))
+    else:
+        lines.append(f"Contrast: nothing fails that passes as built ({n} fail in all, {n0} as built)")
+    missing = [f for f, ok in row["faces"].items() if not ok]
+    if row["faces"]:
+        lines.append("Faces: " + ", ".join(f"{f} " + ("renders" if ok else "NOT AVAILABLE, a fallback is shown") for f, ok in row["faces"].items()))
+    fit = row["fit"]
+    lines.append((f"Fit: the faces cut, overlap or push {len(fit)} piece(s) of text" if fit else "Fit: nothing newly cut or overlapping")
+                 + (" (measured with a fallback face, so not the direction's own)" if missing else ""))
+    text_cov, fill_cov = _coverage(row["applied"])
+    cov = [f"{text_cov * 100:.0f}% of text" if text_cov is not None else "", f"{fill_cov * 100:.0f}% of filled area" if fill_cov is not None else ""]
+    lines.append("Repainted: " + (", ".join(c for c in cov if c) or "nothing measurable")
+                 + (f"; {row['image_share'] * 100:.0f}% of the first view is imagery, left as it is ("
+                    + ", ".join(f"`{x['selector']}` {x['share'] * 100:.0f}%" for x in row.get("imagery", [])) + ")"
+                    if row["image_share"] >= 0.01 else ""))
+    kept = row["info"]["kept"]
+    if kept:
+        lines.append("Kept (no role in the product): " + ", ".join(f"{k['colour']} ({k['use']})" for k in kept[:5])
+                     + (f" and {row['info']['kept_count'] - 5} more" if row["info"]["kept_count"] > 5 else ""))
+    return lines + row["info"]["notes"]
+
+
+def tryon_markdown(result: Dict) -> str:
+    out = [f"# Try-on: {result['target']}", "",
+           "A simulation, not the build: each direction's colours, faces, corners and shadows painted onto this page as it "
+           "renders today. Layout, spacing, content and imagery are the product's own. Use it to choose a direction; "
+           "nothing here is evidence about what gets built.", "",
+           "## The product's roles", "",
+           "| Role | Colour | Basis |", "|---|---|---|"]
+    for r in TRYON_ROLES:
+        if r in result["source"]:
+            out.append(f"| {r} | `{result['source'][r]}` | {_cell(result['basis'].get(r, ''))} |")
+    out += ["", f"Inferred from {result['source_from']}. A colour within {TRYON_TOLERANCE} (OKLab) of a role, or of a mix of "
+            "two roles, moves with them; anything else stays as it is.", ""]
+    for dr in result["directions"]:
+        flag = " (picked)" if dr.get("picked") else " (recommended)" if dr.get("recommended") else ""
+        out += [f"## {dr['name']}{flag}", ""]
+        if dr.get("concept"):
+            out += [dr["concept"], ""]
+        for w, row in dr["widths"].items():
+            out.append(f"**{w}px** · ![{dr['name']} at {w}]({dr['slug']}/{row['shot']})")
+            out.append("")
+            out += [f"- {_cell(line)}" for line in tryon_lines(row, result["original"][w])]
+            for f in row["fit"]:
+                out.append(f"- fit: {_cell(f['what'])} `{_cell(f['where'])}`")
+            out.append("")
+    out += ["## Not simulated", "",
+            "- Layout, spacing, type sizes and density: the direction's composition is decided in step 4, not here.",
+            "- Pictures, video, canvas and background images, and colours inside frames and closed shadow roots.",
+            "- Hover, focus and other states: the page is painted once, at rest.", ""]
+    return "\n".join(out)
+
+
+def tryon_board(result: Dict) -> str:
+    """One offline page: for each width, the product as built beside it in every direction, each with its pre-flight."""
+    e = html.escape
+    sections = []
+    for w in result["widths"]:
+        cols = [f'<figure><figcaption><b>As built</b><span>today</span></figcaption>'
+                f'<a class="frame" href="original/{w}.png"><img src="original/{w}-view.png" alt="The page as built at {w}px, first view"></a>'
+                f'<ul><li>Contrast: {len(result["original"][w]["contrast"])} text group(s) fail</li></ul></figure>']
+        for dr in result["directions"]:
+            row = dr["widths"][w]
+            flag = '<span class="tag">picked</span>' if dr.get("picked") else '<span class="tag">recommended</span>' if dr.get("recommended") else ""
+            items = "".join(f"<li>{e(line)}</li>" for line in tryon_lines(row, result["original"][w]))
+            sw = "".join(f'<i title="{e(k)} {e(v)}" style="background:{e(v)}"></i>' for k, v in row["info"]["targets"].items())
+            cols.append(f'<figure><figcaption><b>{e(dr["name"])}</b>{flag}<span class="sw">{sw}</span></figcaption>'
+                        f'<a class="frame" href="{e(dr["slug"])}/{w}.png"><img src="{e(dr["slug"])}/{w}-view.png" alt="The page in {e(dr["name"])} at {w}px, first view"></a>'
+                        f'<ul>{items}</ul></figure>')
+        sections.append(f'<section><h2>{w}px</h2><div class="row" style="--cols:{len(cols)}">{"".join(cols)}</div></section>')
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try-on · {e(result['target'])}</title>
+<style>
+:root {{ color-scheme: light; --ink: #1b1c1e; --muted: #5d6066; --rule: #d9dadd; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); background: #f6f6f4; }}
+header {{ padding: 32px 32px 8px; max-width: 80rem; }}
+h1 {{ font-size: 22px; margin: 0 0 6px; }} h2 {{ font-size: 15px; margin: 0 0 12px; color: var(--muted); }}
+header p {{ margin: 0; color: var(--muted); max-width: 70ch; }}
+section {{ padding: 24px 32px; border-top: 1px solid var(--rule); }}
+.row {{ display: grid; grid-template-columns: repeat(var(--cols), minmax(280px, 1fr)); gap: 20px; overflow-x: auto; }}
+figure {{ margin: 0; min-width: 0; }}
+figcaption {{ display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }}
+figcaption span:not(.tag):not(.sw) {{ color: var(--muted); }}
+.tag {{ font-size: 12px; padding: 1px 8px; border: 1px solid var(--ink); border-radius: 999px; }}
+.sw {{ display: inline-flex; gap: 3px; margin-left: auto; }}
+.sw i {{ width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); display: inline-block; }}
+.frame {{ display: block; border: 1px solid var(--rule); background: #fff; }}
+.frame:focus-visible {{ outline: 2px solid var(--ink); outline-offset: 2px; }}
+.frame img {{ display: block; width: 100%; height: auto; }}
+ul {{ margin: 10px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }}
+li + li {{ margin-top: 4px; }}
+@media (max-width: 720px) {{ header, section {{ padding-left: 16px; padding-right: 16px; }} }}
+</style></head><body>
+<header><h1>Try-on: {e(result['target'])}</h1>
+<p>A simulation, not the build. Each direction's colours, faces, corners and shadows are painted onto this page as it
+renders today; layout, spacing, content and imagery stay the product's own. The notes under each say what the direction
+would break here, measured on the painted page. Each picture is the first view; open it for the whole page.</p></header>
+{''.join(sections)}
+</body></html>
+"""
+
+
+def cmd_tryon(args) -> int:
+    directions = load_directions(args.directions)
+    if args.only:
+        wanted = set(args.only)
+        directions = [d for d in directions if d["name"] in wanted]
+        missing = wanted - {d["name"] for d in directions}
+        if missing:
+            sys.exit(f"--only: no direction named {', '.join(sorted(missing))}")
+    try:
+        widths = [int(w) for w in args.widths.split(",")]
+    except ValueError:
+        sys.exit(f"--widths must be numbers separated by commas; got {args.widths!r}")
+    _check_setup(args, [args.scheme])
+    opts, setup = theme_setup(args, args.scheme)
+    init = opts.pop("init_script", None)
+    source_pages = None
+    if args.source:
+        try:
+            source_pages = infer_pages(args.source)
+        except ValueError as e:
+            sys.exit(f"--from: {e}")
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "original").mkdir(exist_ok=True)
+    url = _url(args.target)
+    script = MEASURE_JS.read_text(encoding="utf-8")
+    result: Dict = {"target": args.target, "scheme": args.scheme or "", "widths": widths, "setup": setup,
+                    "original": {}, "directions": []}
+    taken: List[str] = ["original"]
+    with _playwright()() as p:
+        browser = p.chromium.launch()
+        try:
+            measured: Dict[int, Dict] = {}
+            for w in widths:
+                ctx = browser.new_context(viewport={"width": w, "height": _height(w)}, bypass_csp=True, **opts)
+                try:
+                    if init:
+                        ctx.add_init_script(init)
+                    page = ctx.new_page()
+                    page.goto(url, wait_until="load", timeout=args.timeout * 1000)
+                    _settle(page, args.settle)
+                    measured[w] = _measure(page, script)
+                    shot = out / "original" / f"{w}.png"
+                    page.screenshot(path=str(shot.with_name(f"{w}-view.png")))
+                    page.screenshot(path=str(shot), full_page=True)
+                    result["original"][w] = {"shot": shot.name, "contrast": _contrast_only(analyse_viewport(measured[w], w))}
+                finally:
+                    ctx.close()
+            inferred = infer_contract(source_pages or [{"route": "page", "scheme": args.scheme or "", "vps": measured}])
+            src, basis = tryon_source(inferred["hexes"], inferred["basis"], measured[max(widths)])
+            result["source"], result["basis"] = src, basis
+            result["source_from"] = (f"{len(source_pages)} capture(s) given with --from" if source_pages else "this page at every width")
+            for d in directions:
+                dd = for_scheme(d, args.scheme)
+                slug = route_slug(d["name"], taken)
+                taken.append(slug)
+                (out / slug).mkdir(exist_ok=True)
+                entry = {"name": d["name"], "slug": slug, "concept": d.get("concept", ""), "picked": bool(d.get("picked")),
+                         "recommended": bool(d.get("recommended")), "widths": {}}
+                for w in widths:
+                    entry["widths"][w] = tryon_page(browser, url, w, args, opts, init, script, out / slug / f"{w}.png", src, dd)
+                result["directions"].append(entry)
+                print(f"{d['name']}: " + " · ".join(f"{w}px {len(tryon_new_contrast(entry['widths'][w], result['original'][w]))} new contrast, "
+                                                     f"{len(entry['widths'][w]['fit'])} fit"
+                                                     for w in widths))
+        finally:
+            browser.close()
+    (out / "tryon.json").write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+    (out / "tryon.md").write_text(tryon_markdown(result), encoding="utf-8")
+    (out / "index.html").write_text(tryon_board(result), encoding="utf-8")
+    print(f"Try-on: {out / 'index.html'} (read {out / 'tryon.md'})")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(prog="atelier.py", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -4886,7 +5374,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ds.add_argument("--out", help="the HTML file to write (default: <review>/dossier.html)")
     ds.set_defaults(func=cmd_dossier)
 
-    for p in (c, sv):
+    t = sub.add_parser("tryon", help="paint each proposed direction onto the product's own page before anything is built: "
+                       "a board of the real page in every direction, with what each would break")
+    t.add_argument("target", help="URL or path to an HTML file: a page of the product as it is today")
+    t.add_argument("--directions", required=True, help="directions.json: every entry is tried on (or those named by --only)")
+    t.add_argument("--out", required=True, help="folder for the try-on, e.g. review/tryon")
+    t.add_argument("--only", nargs="+", metavar="NAME", help="try on only the directions with these names")
+    t.add_argument("--widths", default="1440,390")
+    t.add_argument("--settle", type=int, default=1500, help="ms to wait after load and scroll (entrance motion)")
+    t.add_argument("--timeout", type=int, default=45, help="page load timeout, seconds")
+    t.add_argument("--scheme", choices=SCHEMES, help="emulate prefers-color-scheme; each direction's overrides for it apply")
+    t.add_argument("--from", dest="source", nargs="+", metavar="EVIDENCE",
+                   help="infer the product's colour roles from these captures or a survey folder instead of this page alone")
+    t.add_argument("--offline", action="store_true", help="do not fetch Google Fonts for the directions' faces")
+    t.set_defaults(func=cmd_tryon)
+
+    for p in (c, sv, t):
         p.add_argument("--dark-class", action="append", metavar="CLASS", help="under the dark scheme, add this class to <html> before the page's scripts run")
         p.add_argument("--dark-storage", action="append", metavar="KEY=VALUE", help="under the dark scheme, set this localStorage entry first")
         p.add_argument("--dark-script", metavar="FILE", help="under the dark scheme, run this script before the page's own")

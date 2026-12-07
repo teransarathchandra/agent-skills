@@ -22,7 +22,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 ## What happens
 
 1. **Inspect** the product, code, assets, PRODUCT.md and DESIGN.md.
-2. **Direction**: a brief with concept, references (as principles, each reference site captured and measured), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks) and wait for your pick. Unattended runs pick and explain. The picked direction's stances become a **direction contract** in `review/directions.json`: faces, palette, accent budget, type sizes, spacing base, corner radii, button styles, shadow and motion stance, the patterns it avoids or embraces, and the colours of a dark theme.
+2. **Direction**: a brief with concept, references (as principles, each reference site captured and measured), personality and avoid list, signature, rationale. Interactive sessions show the three directions on a rendered board (each in its own faces and colours, with contrast pre-checks), and, when the product already has pages, **tried on the product itself**: each direction's colours, faces, corners and shadows painted onto the live page, with what each would break there. Then they wait for your pick. Unattended runs pick and explain. The picked direction's stances become a **direction contract** in `review/directions.json`: faces, palette, accent budget, type sizes, spacing base, corner radii, button styles, shadow and motion stance, the patterns it avoids or embraces, and the colours of a dark theme.
 3. **System**: tokens and type, colour, grid, components and motion in the project's own mechanism.
 4. **Compose** the page structure from content and task.
 5. **Implement** in the existing framework, with no invented proof.
@@ -53,6 +53,7 @@ The skill only runs when you type `/atelier` (`disable-model-invocation: true`).
 | `contrast FG BG [FG BG …]` | Ratios for planned token pairs, before anything is built, with the nearest passing colour for any that fail |
 | `vision ok=#30a46c danger=#e5484d …` | Planned status or chart colours that merge under simulated colour-vision deficiency |
 | `board directions.json` | The three directions rendered as specimens with contrast pre-checks |
+| `tryon <url> --directions directions.json` | Each direction painted onto the product's own page before anything is built: a board of the real page in every direction, with the contrast failures, cut text and untouched imagery each would bring |
 | `sheet a.png b.png` | Captures side by side: build against references, or pass against pass |
 | `ledger check` / `ledger add` | Opt-in, local record of palettes and faces across your projects, to catch a house style |
 | `capture … --no-trace` | Skip tracing each radius, shadow and colour finding to the rule, file and line that set it (on by default) |

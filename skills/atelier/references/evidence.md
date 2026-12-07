@@ -14,6 +14,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Colour vision
 - Measuring the references
 - Direction board
+- Try-on
 - Comparison sheets
 - Cross-project ledger
 - Drift from DESIGN.md
@@ -83,6 +84,7 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 | text-spacing | With WCAG 1.4.12's spacing applied (line height 1.5, letters 0.12em, words 0.16em, paragraphs 2em): text newly cut off by a box that hides overflow, text newly overlapping other text, the page newly scrolling sideways; text whose style attribute holds its line, letter, word or paragraph spacing with !important | `--adapt` only. Text a layered or inline !important keeps from the test spacing is counted as not tested. Scroll containers, fixed or sticky elements and text hidden behind an opaque layer are not judged. Widest and narrowest widths |
 | text-size | The same, with the browser's text size doubled (16 to 32px, the reader's own setting); and, uncertain, the share of text that kept its size because it is set in px | `--adapt` only. Zoom still works, so a px size meets WCAG 1.4.4; it ignores the reader's setting |
 | forced-colours | In light and dark contrast themes (forced colours): a button or field whose only boundary was a fill or shadow and now has none; an SVG icon that keeps its own colour at under 3:1 on the theme's background | `--adapt` only. Text links are not judged: the theme colours them as links. Inline SVG only (an aria-hidden one outside a control is decoration); icon fonts and images are not. Chromium's two emulated palettes, not every Windows theme: an icon's ratio holds against that canvas only |
+| tryon-fit | In a try-on only, never in evidence.md: text a direction's faces newly cut off or overlap, and the page newly scrolling sideways, compared by element with the same page in its own faces | `tryon` only, and never gated: it is a simulation. Measured with a fallback when the face is not available, and then said |
 | runtime | Console errors, page errors, HTTP 4xx and 5xx | A failed request is listed by scheme, host and path: its query can carry a token or what a form sent |
 
 ## Pattern questions
@@ -126,6 +128,32 @@ python <skill>/scripts/atelier.py board review/directions.json --out review/dire
 `directions.json` is a list of objects: `name`, `concept`, `display` and `body` (font family names), `ground`, `ink`, `muted`, `accent` (hex), optional `sketch` (a small text layout sketch), `sample` (a line of real product copy), `action` (the primary action's label) and `recommended: true` on one. Add each direction's stances (accent budget, type sizes, radii, shadows, motion, avoid list; [contract.md](contract.md)) now: the board shows them under the palette, and once one direction is marked `"picked": true` the same file is the contract the build is checked against. The board shows each direction in its own faces and colours, with the palette and a contrast pre-check (ink, muted and accent on ground; text on accent). Fonts come from Google Fonts unless `--offline`; any face that did not load is marked on the board, so a fallback is never mistaken for the choice.
 
 Fix any FAIL before presenting, or present it with the fix named. Open `board.png`, check it, and show it alongside the written directions. Unattended runs can skip the board.
+
+## Try-on
+
+When the product already has pages, show the directions on the product itself, not only as specimens:
+
+```bash
+python <skill>/scripts/atelier.py tryon <url> --directions review/directions.json --out review/tryon
+```
+
+For each direction and width (default 1440 and 390) it loads the page as it is today, paints the direction onto it and writes `review/tryon/index.html`: the page as built beside it in every direction, first view each, opening to the whole page. `tryon.md` holds the same as text, and `tryon.json` the numbers. Open the board and look at it before you write about it.
+
+How a direction is painted:
+
+- **Colours by role.** The product's roles (ground, ink, muted, accent, text on the accent) come from `infer` run on the page, or on several captures or a survey with `--from`. A colour within 0.03 (OKLab) of a role becomes the direction's role, keeping its small offset (a card a little lighter than the ground stays a little raised, also on a dark ground). A mix of two roles (a hairline, a tint, a hover) becomes the same mix of the direction's two, by the definition the palette check uses. A grey, or a grey tinted like the product's ink, keeps its step on the ladder from ground to ink, past either end: a heading darker than the body ink on white becomes brighter than the ink on black. Anything else (a status green, a brand mark's colour) stays as it is, and so does the text and icons on it: a pair the direction does not own stays a pair. Roles the direction leaves open are derived and said (a muted at the product's position between ground and ink, the ink in place of an absent accent, the most legible text on the accent).
+- **Faces by family.** The family setting the most text becomes `body`, the one setting the most headings `display`; when one family sets both, headings and text of 24px or more take the display face. Monospace families become `mono` when the direction has one. Icon fonts and other families stay. Each face is checked for whether it renders or falls back; Google Fonts are fetched for faces that are not system fonts unless `--offline`.
+- **Corners and shadows.** Each corner moves to the nearest allowed radius (a pill or circle to the largest when `pill` is not allowed); `shadows: none` removes box, text and drop shadows.
+- Colours inside gradients, shadows, `::before`, `::after`, `::placeholder` and open shadow roots are painted too. Inline `!important` styles and one constructed stylesheet do it, with transitions off, so nothing is caught halfway.
+
+Under each direction the board says what the direction would do to this page, measured on the painted page:
+
+- **Contrast:** text groups that fail in the direction but pass as built, with ratio and element. Failures the page already has (text over a picture, judged on the colour behind it) are counted, not blamed on the direction.
+- **Faces:** whether each renders. **Fit:** text the new faces cut off or overlap, and sideways scrolling (`tryon-fit`).
+- **Repainted:** the share of text and filled area the direction repainted, and the share of the first view that is imagery (pictures, video, canvas, background images), with the largest pieces named. A direction over a page that is mostly photograph changes less than it seems.
+- **Kept:** the heaviest colours no role owns, and the notes on what was derived.
+
+What it is not: a try-on keeps the product's layout, spacing, type sizes, content and pictures, so it shows a direction's colour, type and shape, not its composition. Hover, focus and other states are not painted. Frames and closed shadow roots keep their colours. It writes `tryon.json`, never `evidence.json`: no part of it can reach `check`, `--compare`, `accepted.json` or the ledger. It is evidence for choosing a direction, never about what gets built.
 
 ## Comparison sheets
 
