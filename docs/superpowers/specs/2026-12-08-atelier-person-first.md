@@ -45,7 +45,7 @@ The 0.12 skill already said "A build that only passes the rubric but loses clear
 | An `asks` check: measure smooth scrolling, scroll-linked transforms, a WebGL canvas and imagery share, and fail when an ask is missing | Not built | The rejected build has a WebGL scene, smooth scrolling and a dark ground with one warm accent, so it would have passed. The sites the person named do not share a stack either: their quality is not in their libraries. The gap was judgment about genre; a detector would add a green tick to the wrong site |
 | Copying the anchors | Not built | direction.md keeps "never recreate a specific site's layout, art or branding". The bar is "would they pick ours beside theirs", not "match theirs" |
 
-## Every kind of product, and mobile apps
+## Every kind of product, and mobile apps (0.14.0)
 
 The same failure is waiting on every surface, not just portfolios. A person asks for a "fast, playful" budgeting app or a "Linear-like" admin tool, and gets the skill's restrained default. Two follow-up decisions:
 
