@@ -112,6 +112,11 @@ class AtelierRegressions(unittest.TestCase):
                        "44×44 pt", "48×48 dp", "Not rendered on a device", "atelier.py sheet"]:
             self.assertIn(phrase, mobile)
         self.assertIn("**Platform (mobile apps).**", read("references/critique.md"))
+        # An app's anchors are screenshots, not web captures; and it is judged only on the platforms it ships to.
+        self.assertIn("a mobile app's anchors may all be screenshots", skill)
+        self.assertIn("no web capture is required", read("references/direction.md"))
+        self.assertIn("no live web capture is needed for an app's anchors", mobile)
+        self.assertIn("On each platform the app actually ships to, and only those", read("references/critique.md"))
         self.assertIn("the person asked for 3D", read("references/stack.md"))
 
     def test_measured_evidence_round(self):

@@ -19,7 +19,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
     - reach, safe areas, springs, haptics and reduced motion;
     - 44 pt and 48 dp targets, and the largest text sizes;
     - evidence from a simulator or device (`simctl`, `adb`, `performAccessibilityAudit`, Espresso checks), because `capture` reads web pages only; a web build as a measured proxy; and `atelier.py sheet` beside the anchors' screens;
-    - a "Platform" question in the critique.
+    - an app's anchors are saved screenshots of apps, with no web capture required;
+    - a "Platform" question in the critique, asked only of the platforms the app ships to.
 - `atelier` 0.13.0, the person's bar before the skill's taste. A run asked for a "premium, animated, parallax, 3D" personal portfolio, and the person's ideal sites turned out to be personal-brand portfolios. The run delivered a clever concept about the person that passed every measured check, and none of what they meant. Diagnosis and decisions: `docs/superpowers/specs/2026-12-08-atelier-person-first.md`.
   - **The asks:** the person's own words, generic ones included, are written down verbatim, each with what it will look like. Every direction must deliver them, the reviewer checks them, and the report says where each was delivered. "Premium" still fails as a concept, but no longer as an ask.
   - **Taste anchors:** on a brand, marketing or personal surface with no sites named, the skill asks for two to four the person wishes theirs felt like. They are captured first and outrank the skill's own references. What every anchor shares (its staples) stays off the avoid list unless the person drops it.

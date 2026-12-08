@@ -4,9 +4,9 @@ Native and cross-platform apps (SwiftUI or UIKit, Jetpack Compose, React Native 
 
 ## Product, asks and anchors
 
-The surface is "Mobile app" (product.md). Ask for two to four apps the person wishes theirs felt like; a store link or their own screenshots are enough. Save each anchor's screens in `review/references/<name>/` as PNGs (store screenshots, or screenshots the person sends) with a line on where they came from. Read genre, staples and energy off them as product.md says.
+The surface is "Mobile app" (product.md). Ask for two to four apps the person wishes theirs felt like; a store link or their own screenshots are enough. These screenshots stand in for the `atelier.py capture` that SKILL.md step 2 and direction.md require of web references: no live web capture is needed for an app's anchors. Save each anchor's screens in `review/references/<name>/` as PNGs (store screenshots, or screenshots the person sends) with a line on where they came from. Read genre, staples and energy off them as product.md says.
 
-The platform is an anchor every app shares. Its conventions are staples, kept unless the brief says why not:
+The platforms the app ships to are anchors it shares. Their conventions are staples, kept unless the brief says why not:
 
 - **iOS (Human Interface Guidelines):** a tab bar of up to five destinations, a navigation stack with swipe back, sheets for focused tasks, large titles that collapse, system controls (switches, pickers, menus), the Dynamic Type scale.
 - **Android (Material 3):** a navigation bar or rail, a top app bar, predictive back, bottom sheets, the type scale and shape scale, dynamic colour as a decision (adopt it, or say why the brand overrides it).
@@ -66,4 +66,4 @@ With no simulator, emulator or device, say "Not rendered on a device: no simulat
 
 ## Critique and report
 
-The fresh reviewer (critique.md) gets the device captures, the sheet beside the anchors, the asks, the brief and this file. Its rubric adds **Platform**: does it feel at home on iOS and Android, or like a website in a phone frame? Measured findings come only from the platform audits and any web-build capture; everything else is the reviewer's judgment from the captures, and the report says which is which. Report the devices, OS versions, schemes and text sizes captured, and what was not.
+The fresh reviewer (critique.md) gets the device captures, the sheet beside the anchors, the asks, the brief and this file. Its rubric adds **Platform**: on each platform the app ships to, and only those, does it feel at home, or like a website in a phone frame? Measured findings come only from the platform audits and any web-build capture; everything else is the reviewer's judgment from the captures, and the report says which is which. Report the devices, OS versions, schemes and text sizes captured, and what was not.
