@@ -45,6 +45,18 @@ The 0.12 skill already said "A build that only passes the rubric but loses clear
 | An `asks` check: measure smooth scrolling, scroll-linked transforms, a WebGL canvas and imagery share, and fail when an ask is missing | Not built | The rejected build has a WebGL scene, smooth scrolling and a dark ground with one warm accent, so it would have passed. The sites the person named do not share a stack either: their quality is not in their libraries. The gap was judgment about genre; a detector would add a green tick to the wrong site |
 | Copying the anchors | Not built | direction.md keeps "never recreate a specific site's layout, art or branding". The bar is "would they pick ours beside theirs", not "match theirs" |
 
+## Every kind of product, and mobile apps (0.14.0)
+
+The same failure is waiting on every surface, not just portfolios. A person asks for a "fast, playful" budgeting app or a "Linear-like" admin tool, and gets the skill's restrained default. Two follow-up decisions:
+
+| Candidate | Decision | Why |
+|---|---|---|
+| Asks and taste anchors for every new surface or redesign: anchors of the same kind (sites, apps, tools, dashboards), public or sent screenshots enough when the anchor cannot be captured; refinements use anchors for the level of execution only | **Built** | The cause was never specific to portfolios: the person's words and examples were outranked by the skill's taste |
+| The asks table gains "fast", "simple", "native feel" and "playful" | **Built** | The words people use for tools and apps, translated as the portfolio words are |
+| Library guidance (three.js, smooth scroll, GSAP) allows what the person asked for; dashboards may be louder when the asks and anchors say so | **Built** | These lines restrained only by the skill's taste ("only when the concept …") |
+| `references/mobile.md`: the platform as an anchor every app shares, tokens per stack, reach and feel, accessibility on device, states, and evidence from `simctl`, `adb` and the platforms' audits | **Built** | Atelier had no path for native apps at all, and its tools read only web pages |
+| A native capture command in `atelier.py` (simulator screenshots, text-size and scheme sweeps) | Not built | No simulator or emulator was available to test it on. The platform's own commands, written into mobile.md, do the same job, and an untested tool would be worse than none. A candidate for a run with devices |
+
 ## Acceptance
 
 - [x] Replay: a fresh reviewer is given 0.13's SKILL.md and references and the original request, and walks the workflow to the pick without building. It should:
@@ -56,4 +68,5 @@ The 0.12 skill already said "A build that only passes the rubric but loses clear
   - sketch the first views because the asks are about motion and 3D.
   0.12's questions from the same run are the baseline. Met, after the fixes the replay asked for (VALIDATION.md, 0.13.0).
 - [x] `scripts/validate_skills.py` and `python -W error -m unittest discover -s tests` pass; every reference file stays within 250 lines.
+- [x] The asks and anchors apply to every surface; mobile.md gives apps a full path; `test_every_kind_of_product_gets_the_persons_bar_and_apps_have_a_path` pins it. The simulator commands were checked against Apple's and Android's documentation, not run (no simulator here).
 - [x] No name of the four sites or their owners appears in the skill, this spec, VALIDATION or tests.

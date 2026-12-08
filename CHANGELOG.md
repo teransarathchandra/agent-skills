@@ -12,6 +12,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - A squint view per width (`<width>-squint.png`, the first view blurred) for the reviewer to judge hierarchy against the Compose step's intended order; `--no-squint` skips it.
 
 ### Changed
+- `atelier` 0.14.0, the person's bar for every kind of product, and a path for mobile apps. Decisions: `docs/superpowers/specs/2026-12-08-atelier-person-first.md`, "Every kind of product, and mobile apps (0.14.0)".
+  - **Every kind of product:** 0.13's asks and the anchors now apply to all of them, not only brand sites. Anchors are products of the same kind as the one being built: sites, apps, work tools or dashboards. The asks table gains "fast", "simple", "native feel" and "playful". The library guidance no longer holds back 3D, smooth scrolling or scroll-linked motion the person asked for.
+  - **Mobile apps** (`references/mobile.md`), a new surface:
+    - the platform's conventions (iOS HIG, Material 3) as staples, and tokens in each stack's own mechanism (SwiftUI, Compose, Flutter, React Native);
+    - reach, safe areas, springs, haptics and reduced motion;
+    - 44 pt and 48 dp targets, and the largest text sizes;
+    - evidence from a simulator or device (`simctl`, `adb`, `performAccessibilityAudit`, Espresso checks), because `capture` reads web pages only; a web build as a measured proxy; and `atelier.py sheet` beside the anchors' screens;
+    - an app's anchors are saved screenshots of apps, with no web capture required;
+    - a "Platform" question in the critique, asked only of the platforms the app ships to.
 - `atelier` 0.13.0, the person's bar before the skill's taste. A run asked for a "premium, animated, parallax, 3D" personal portfolio, and the person's ideal sites turned out to be personal-brand portfolios. The run delivered a clever concept about the person that passed every measured check, and none of what they meant. Diagnosis and decisions: `docs/superpowers/specs/2026-12-08-atelier-person-first.md`.
   - **The asks:** the person's own words, generic ones included, are written down verbatim, each with what it will look like. Every direction must deliver them, the reviewer checks them, and the report says where each was delivered. "Premium" still fails as a concept, but no longer as an ask.
   - **Taste anchors:** on a brand, marketing or personal surface with no sites named, the skill asks for two to four the person wishes theirs felt like. They are captured first and outrank the skill's own references. What every anchor shares (its staples) stays off the avoid list unless the person drops it.

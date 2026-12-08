@@ -1,13 +1,13 @@
 ---
 name: atelier
-description: Use when you want an art-direction-first design workflow for a website, dashboard, web app or product UI. Understands the product, commits to a Direction Brief checked against live reference sites, defines a design system in the project's own stack, builds, inspects the rendered result in a browser, and runs an independent critique loop. Invoke with /atelier.
+description: Use when you want an art-direction-first design workflow for a website, dashboard, web app, mobile app or product UI. Understands the product, commits to a Direction Brief checked against live reference sites, defines a design system in the project's own stack, builds, inspects the rendered result in a browser, and runs an independent critique loop. Invoke with /atelier.
 license: MIT
 compatibility: Python 3.9+ with Playwright for Python (and Chromium) for scripts/atelier.py, which captures and measures; other browser tools can run scripts/measure.js instead. Web access for reference captures and the direction board's fonts.
 argument-hint: "<what to design or improve> [path or URL]"
 disable-model-invocation: true
 metadata:
   author: teransarathchandra
-  version: "0.13.0"
+  version: "0.14.0"
 ---
 
 # Atelier
@@ -29,7 +29,7 @@ Words like "premium", "modern" or "animated" decide nothing as a concept, but wh
 
 Read before proposing anything: the request, README, routes, components, styles, tokens, Tailwind or theme config, fonts, assets, and any `PRODUCT.md`, `DESIGN.md`, brand guide or screenshots. If the app runs, run it and look. When refining an existing product with several routes, survey a handful of them first (`atelier.py survey`, [references/survey.md](references/survey.md)) to see the language the product actually has, then run `atelier.py infer` on the survey: it writes the contract the product already keeps, the outliers it left out, and what that contract flags today ([references/contract.md](references/contract.md#inferring-the-contract-a-product-keeps)). Load [references/product.md](references/product.md) to establish what the product is, who uses it, the surface type, and what must be preserved.
 
-Write the person's own words down as **the asks**: every quality and feature they named, verbatim, each with what it will look like on this product ([references/product.md](references/product.md#the-asks)). On a brand, marketing or personal surface with a person present, if they named no sites, ask for two to four they wish theirs felt like: their **taste anchors** set the bar the build is judged against (product.md, "Taste anchors").
+Write the person's own words down as **the asks**: every quality and feature they named, verbatim, each with what it will look like on this product ([references/product.md](references/product.md#the-asks)). For any new surface or redesign with a person present, if they named no examples, ask for two to four sites, apps or tools of the same kind they wish theirs felt like: their **taste anchors** set the bar the build is judged against (product.md, "Taste anchors").
 
 Ask the user only what would materially change the design and cannot be found (when unattended, assume instead; see below). State everything else as an assumption they can correct. A recommended answer never drops an ask, or a staple every anchor shares, without naming what is lost; recommend the version that keeps it safely (a CV without the phone number, not no CV).
 
@@ -39,7 +39,7 @@ If `review/STATE.md` exists, an earlier run was interrupted: resume from it ([re
 
 Load [references/direction.md](references/direction.md). Write the Direction Brief: concept, references translated into principles, personality and its avoid-list, a signature idea only if it strengthens the product, rationale.
 
-Before building, capture every taste anchor the person named, then any references of your own, at least two sites in all, into `review/references/` with `atelier.py capture` (required; see direction.md), so each is both a screenshot and a measured anatomy. They are the bar the critique holds the build against, and the person's anchors outrank your picks. Nothing the person asked for, and nothing every anchor shares, goes on a direction's avoid list unless the person agrees to drop it. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
+Before building, capture every taste anchor the person named, then any references of your own, at least two sites in all, into `review/references/` with `atelier.py capture` (required; see direction.md), so each is both a screenshot and a measured anatomy. An anchor that is a native app, or a tool behind a login, is saved as the person's or the store's screenshots instead, and a mobile app's anchors may all be screenshots: `capture` reads web pages only ([references/mobile.md](references/mobile.md)). They are the bar the critique holds the build against, and the person's anchors outrank your picks. Nothing the person asked for, and nothing every anchor shares, goes on a direction's avoid list unless the person agrees to drop it. Do not start step 5 without them unless no browser or web access exists, and then say so in the report.
 
 Write the directions to `review/directions.json` with each one's measurable stances (faces, palette, accent budget, type sizes, button styles, spacing base, radii, shadows, motion, avoid and embrace lists, and dark-theme colours when the product has one; [references/contract.md](references/contract.md)), and mark the chosen one `"picked": true`. That entry is the direction contract: from step 6 on, every capture checks the build against it.
 
@@ -65,6 +65,7 @@ Define the design language in the project's own mechanism (CSS custom properties
 | Motion, feedback, timing, reduced motion | [references/interaction.md](references/interaction.md) |
 | Photography, illustration, diagrams, placeholders, licensing | [references/imagery.md](references/imagery.md) |
 | Dashboards, tables, charts, operational tools | [references/data-products.md](references/data-products.md) |
+| Native and cross-platform mobile apps: platform conventions, tokens per stack, device evidence | [references/mobile.md](references/mobile.md) |
 | Framework, component libraries, install policy, default-theme tells | [references/stack.md](references/stack.md) |
 | Capture, measurement, references, colour vision, direction board, sheets, ledger, resuming | [references/evidence.md](references/evidence.md) |
 | The direction contract: fields, checks, writing one | [references/contract.md](references/contract.md) |
@@ -114,5 +115,6 @@ A run is unattended when it is non-interactive (print/`-p` mode, a batch, a sche
 ## Scope
 
 - A single component or small fix inside an established surface inherits that surface. Skip the three-direction step; articulate the existing direction in two lines and work inside it.
-- New surfaces, new products and requested redesigns get the full workflow.
+- New surfaces, new products and requested redesigns get the full workflow, whatever the kind: a site, a dashboard, a work tool or a mobile app. The asks and the anchors apply to all of them.
+- Native and cross-platform mobile apps follow [references/mobile.md](references/mobile.md): the platform's conventions are staples, and the evidence of steps 6 and 7 comes from a simulator or device and the platform's own audits, because `capture` reads web pages only.
 - Other design skills may be installed. Atelier does not depend on them. If the user names one, defer to it for that step.
