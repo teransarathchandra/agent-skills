@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tide office</title>
+<!-- Try-on fixture: one element per rule of the remap, each with an id the test reads back after the direction is
+     painted on. Light page, one family (Arial) for headings and text, a blue accent. No network. -->
+<style>
+  :root { --ground: #ffffff; --ink: #222222; --muted: #6b6b6b; --accent: #2456d6; }
+  body { margin: 0; padding: 32px; background: var(--ground); color: var(--ink); font: 16px/1.5 Arial, sans-serif; }
+  h1 { font-size: 36px; margin: 0 0 16px; color: #0a0a0a; }            /* darker than the ink: a step past it on the ladder */
+  .label { color: var(--muted); font-size: 13px; }
+  .rule { border-top: 1px solid #dedede; margin: 16px 0; }              /* a mix of ground and ink */
+  .cta { background: var(--accent); color: #ffffff; border: 0; border-radius: 999px; padding: 8px 16px; font: 700 16px Arial, sans-serif; }
+  .card { border-radius: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2); padding: 16px; margin: 16px 0; width: 280px; }
+  .status { background: #1f7a3a; color: #ffffff; padding: 2px 8px; }   /* no role: kept, and its label with it */
+  .band { background-image: linear-gradient(90deg, #2456d6, #ffffff); height: 24px; margin: 16px 0; }
+  .stamp::before { content: "§ "; color: #2456d6; }
+  .glyph { font-family: "IconGlyphs", monospace; }
+  .tight { width: 250px; height: 24px; overflow: hidden; }               /* fits in Arial on one line, not in a wider face */
+  a { color: var(--accent); }
+  img { display: block; width: 160px; height: 90px; }
+</style>
+</head>
+<body>
+  <p class="label" id="label">Harbour office</p>
+  <h1 id="title">Tides and berths</h1>
+  <p id="body">Every vessel that enters is written down once, in order. Read the <a id="link" href="#rules">harbour rules</a>.</p>
+  <div class="rule" id="rule"></div>
+  <button class="cta" id="cta" type="button">Record an arrival</button>
+  <div class="card" id="card"><p class="stamp" id="stamp">Berth four is free</p><span class="status" id="status">Open</span></div>
+  <div class="band" id="band"></div>
+  <div class="tight" id="tight">Seven tides recorded today here</div>
+  <span class="glyph" id="glyph">anchor</span>
+  <img id="picture" alt="Harbour at dawn" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Crect width='160' height='90' fill='%23c9b38a'/%3E%3C/svg%3E">
+  <div id="host"></div>
+  <script>
+    var root = document.getElementById("host").attachShadow({ mode: "open" });
+    root.innerHTML = '<p id="inner" style="color: #2456d6">Inside a shadow root</p>';
+  </script>
+</body>
+</html>
