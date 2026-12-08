@@ -79,10 +79,31 @@ class AtelierRegressions(unittest.TestCase):
         tools = re.search(r"^tools:\s*(.+)$", agent, re.M).group(1)
         self.assertEqual({t.strip() for t in tools.split(",")}, {"Read", "Glob", "Grep"})
 
+    def test_the_persons_bar_comes_before_the_skills_taste(self):
+        # 0.13: a run threw away the person's words as generic, chose its own references, banned the genre the person
+        # wanted and called zero findings done. Each rule that closed that gap is pinned here.
+        skill, product, direction = read("SKILL.md"), read("references/product.md"), read("references/direction.md")
+        critique, interaction = read("references/critique.md"), read("references/interaction.md")
+        self.assertNotIn('The goal is not "premium"', skill)
+        for phrase in ["the asks", "taste anchors", "Zero measured findings is hygiene, not done", "First-view sketches"]:
+            self.assertIn(phrase, skill)
+        self.assertIn("## The asks", product)
+        self.assertIn("## Taste anchors", product)
+        self.assertIn("| Personal brand / portfolio |", product)
+        self.assertIn("never recommend dropping an ask", product)
+        self.assertIn("**Asked for**", direction)
+        self.assertIn("### First-view sketches", direction)
+        self.assertIn("The avoid list never contradicts the person", direction)
+        self.assertIn("Never recreate a specific site's layout", direction)  # anchors are a bar, not a template
+        self.assertIn("**The asks.**", critique)
+        self.assertIn('motion: "expressive"', interaction)
+        agent = (SKILL.parent.parent / "agents" / "atelier-reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("taste anchors", agent)
+
     def test_measured_evidence_round(self):
         skill, critique = read("SKILL.md"), read("references/critique.md")
         for phrase in ["scripts/atelier.py capture", "--pseudo-locale", "--compare", "review/STATE.md",
-                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.12.0"', "compatibility:"]:
+                       "review/BRIEF.md", "direction board", "ledger", 'version: "0.13.0"', "compatibility:"]:
             self.assertIn(phrase, skill)
         self.assertIn("evidence.md", critique)
         self.assertNotIn("sync_playwright", critique)  # one capture implementation, in scripts/

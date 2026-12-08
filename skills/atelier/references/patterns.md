@@ -2,6 +2,8 @@
 
 These are the patterns that, piled up without decisions behind them, make an interface read as generated. None is forbidden. Each is a question: **did the Direction Brief choose this, or did it arrive by default?**
 
+A pattern the person asked for, or one their taste anchors share (product.md, "Taste anchors"), was chosen by them: strike it out like one the brief justifies.
+
 The test is accumulation. One centred hero is a choice. A centred hero, a violet gradient, three icon cards, a stats band, a logo wall and a glowing call to action is a template. When reviewing, list every pattern below that appears, then strike out each one the brief justifies. What remains are findings.
 
 Use the five lines of each entry: what it looks like, why it reads generic, when it is a problem, what to do instead, and when it is the right call.
@@ -148,7 +150,7 @@ Use the five lines of each entry: what it looks like, why it reads generic, when
 - **Why it reads generic:** Motion used to show effort, not to communicate.
 - **Problem when:** It delays content, repeats identically everywhere, or ignores reduced-motion settings.
 - **Instead:** Motion as feedback and orientation (interaction.md).
-- **Justified when:** A single set piece expresses the concept, and the page reads fully without it.
+- **Justified when:** A single set piece expresses the concept, or the person asked for motion (interaction.md); in both, the page reads fully without it.
 
 ## Artificial marketing copy
 - **Looks like:** "Unlock the power of…", "Seamless", "Revolutionise your workflow", triads of abstract benefits.
