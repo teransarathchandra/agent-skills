@@ -76,7 +76,7 @@ For each pass:
 5. Recapture the same viewports and states into the next pass folder, with `--compare` pointing at the previous `evidence.json`.
 6. Compare before and after for each fix: improved, unchanged, or regressed, using the captures and evidence.md's resolved, new and persisting lists. A regression, or a new measured finding, is fixed before anything else. Fix a value where evidence.md's "Set by" names it (the rule, file and line, or the token), not with an override on top. A measured finding that should stay goes in `review/accepted.json` with its reason ([ci.md](ci.md)), never only in the report's prose; it is then listed as accepted, not open.
 
-After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. A missing ask, or a build that loses clearly beside the anchors, is material however clean evidence.md is. The verification review's open findings go in the report as remaining issues.
+After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. A missing ask, or a build that loses clearly beside the anchors, is material however clean evidence.md is: it keeps the loop going past two passes without being asked, up to four passes in all; then it goes in the report as remaining, with what was tried. The verification review's open findings go in the report as remaining issues.
 
 ## Change log
 

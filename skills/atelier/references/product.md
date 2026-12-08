@@ -39,6 +39,7 @@ The person's own words are requirements, however generic they sound. List every 
 | parallax | Layers that move at different speeds as you scroll, at least between the first view and the next section |
 | 3D | A real 3D object in the first view, lit and moving, not a flat diagram drawn in 3D space |
 | premium, luxury | Large, confident type; generous, exact spacing; rich real imagery; nothing that looks like a template |
+| modern, innovative | Current type, layout and interaction of the anchors' genre, at its best; nothing dated, and nothing copied |
 | surprising | One moment the visitor has not seen on other sites in this genre, in the first view or the first scroll |
 
 The list opens the Direction Brief, every direction delivers all of it, and the report says where each was delivered. An ask a direction cannot deliver is said to the person before the pick, never quietly dropped; an ask that conflicts with accessibility is delivered with the accessible fallback (reduced motion, a static image without WebGL), not removed.
@@ -50,7 +51,7 @@ The sites a person holds up as the bar are the best evidence of what they mean b
 Read three things off the anchors and write them into the brief:
 
 - **Genre:** what kind of site they are (a personal-brand portfolio, a studio showcase, a product launch).
-- **Staples:** what every anchor has, such as the name in huge type, a portrait, project cards with real screenshots, a résumé button, a clear "let's talk". A staple stays unless the person drops it.
+- **Staples:** what every anchor has (a kind of element, never a layout or artwork to reproduce), such as the name in huge type, a portrait, project cards with real screenshots, a résumé button, a clear "let's talk". A staple stays unless the person drops it.
 - **Energy:** how much moves, how much colour, how much imagery, how dense; these set the level the build is judged at.
 
 Anchors outrank this skill's own references and its pattern questions: what every anchor shares is the person's choice, not a default.
@@ -73,7 +74,7 @@ Ask only when the answer changes the design and nothing in the project answers i
 - Whether this is a refinement or a redesign.
 - Taste anchors (above), on a brand, marketing or personal surface.
 
-Ask them together, once, with your assumed answer for each so the user can just confirm. The recommended answer follows the request: never recommend dropping an ask or a staple of the anchors without naming the cost, and when something has a risk, recommend the version that removes the risk and keeps the thing (a CV with the phone number removed; a photo the person provides). Everything else goes into the brief as a stated assumption.
+Ask them together, once, with your assumed answer for each so the user can just confirm (when the person asks to be shown sites, one more round to point at them). What is decided without asking is listed as an assumption, such as "the phone number stays off the site". The recommended answer follows the request: never recommend dropping an ask or a staple of the anchors without naming the cost, and when something has a risk, recommend the version that removes the risk and keeps the thing (a CV with the phone number removed; a photo the person provides). Everything else goes into the brief as a stated assumption.
 
 ## Output
 

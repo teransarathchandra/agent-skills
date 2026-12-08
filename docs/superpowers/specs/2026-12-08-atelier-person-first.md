@@ -42,18 +42,18 @@ The 0.12 skill already said "A build that only passes the rubric but loses clear
 | Motion the person asked for is designed as a system (smooth scroll, scroll-linked layers, entrances, pointer response, a set piece), with every accessibility rule kept | **Built** | "At most a single set piece" was the cap the brief quoted against "animated, parallax" |
 | A "Personal brand / portfolio" surface, typical failure "a concept piece about the person instead of the person" | **Built** | The run classified the page as a marketing site, whose priorities fit but whose failure mode did not |
 | Zero measured findings is hygiene, not done; a missing ask, or a build that loses beside the anchors, is material | **Built** | The stopping rule is what let fourteen passes polish the wrong site |
-| An `asks` check: measure smooth scrolling, scroll-linked transforms, a WebGL canvas and imagery share, and fail when an ask is missing | Not built | The rejected build has a WebGL scene, smooth scrolling and a dark ground with one warm accent, so it would have passed. Of the four sites the person named, one draws with WebGL, one uses a smooth-scroll library, none loads GSAP, and their quality is not in their stack. The gap was judgment about genre; a detector would add a green tick to the wrong site |
+| An `asks` check: measure smooth scrolling, scroll-linked transforms, a WebGL canvas and imagery share, and fail when an ask is missing | Not built | The rejected build has a WebGL scene, smooth scrolling and a dark ground with one warm accent, so it would have passed. The sites the person named do not share a stack either: their quality is not in their libraries. The gap was judgment about genre; a detector would add a green tick to the wrong site |
 | Copying the anchors | Not built | direction.md keeps "never recreate a specific site's layout, art or branding". The bar is "would they pick ours beside theirs", not "match theirs" |
 
 ## Acceptance
 
-- [ ] Replay: a fresh reviewer is given 0.13's SKILL.md and references and the original request, and walks the workflow to the pick without building. It should:
+- [x] Replay: a fresh reviewer is given 0.13's SKILL.md and references and the original request, and walks the workflow to the pick without building. It should:
   - ask for taste anchors;
   - list the asks with what each will look like;
   - keep the CV (without the phone number) and offer a photo slot;
   - leave the anchors' staples off every avoid list;
   - offer one direction in the anchors' language;
   - sketch the first views because the asks are about motion and 3D.
-  0.12's questions from the same run are the baseline.
-- [ ] `scripts/validate_skills.py` and `python -W error -m unittest discover -s tests` pass; every reference file stays within 250 lines.
-- [ ] No name of the four sites or their owners appears in the skill, this spec, VALIDATION or tests.
+  0.12's questions from the same run are the baseline. Met, after the fixes the replay asked for (VALIDATION.md, 0.13.0).
+- [x] `scripts/validate_skills.py` and `python -W error -m unittest discover -s tests` pass; every reference file stays within 250 lines.
+- [x] No name of the four sites or their owners appears in the skill, this spec, VALIDATION or tests.

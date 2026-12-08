@@ -384,3 +384,16 @@ The hotel comparison image contains photographs from Wikimedia Commons, shown as
 - Ferry: Mike Pennington, CC BY-SA 2.0.
 
 None shows the fictional hotel.
+
+## 0.13.0: the person's bar before the skill's taste
+
+A real 0.12 run on a personal developer portfolio passed every measured check and was rejected. The person's own examples of what they wanted were personal-brand portfolios. The diagnosis is in `docs/superpowers/specs/2026-12-08-atelier-person-first.md`. The fix changes the workflow, so it was validated by replay, not by a fixture.
+
+| Check | Result |
+|---|---|
+| Replay of the original request against 0.13's text, by a fresh reviewer that saw only the skill files, up to the pick | **Questions:** asks for two to four taste anchors; recommends "a photo you provide", not "no photo"; recommends a CV download with the phone number removed, not "no CV" (0.12 recommended no photo and no CV download, and never asked for sites). **Brief:** writes "Asked for" with every quality the person named. **Directions:** one in the anchors' language, every one delivering every ask; gradients, glow, a large hero and cards of real work stay off the avoid lists (0.12 avoided all of them in every direction). **The pick:** first-view sketches beside the anchors, because the asks are about motion and 3D. **Done:** a missing ask keeps the loop going. |
+| What the replay found ambiguous, and was fixed before commit | The sketches contradicted "Direction before code"; the "stop after two passes" rule contradicted "a missing ask is material" (now up to four passes); the contract's `feedback` motion stance would have flagged the motion that was asked for (now `expressive`); the old one-set-piece cap was stated first and unqualified; the unattended rules still said "choose the strongest"; "staples stay" could be read as "copy the anchors"; nothing said whether the board stays beside the sketches; and the avoid list had no rule before the anchors are known |
+| Not built, and why | An `asks` check that measures smooth scrolling, scroll-linked transforms, WebGL and imagery share. The rejected build has all of these, so it would have passed |
+| Regression | `test_the_persons_bar_comes_before_the_skills_taste` pins each rule in the skill text |
+| Not tested | A full build from the same request under 0.13, and whether the person picks the new run's directions. The replay is a reading of the text, not a run |
+

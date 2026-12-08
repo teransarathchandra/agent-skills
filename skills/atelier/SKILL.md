@@ -17,7 +17,7 @@ Work the way a strong design team works: understand the product, decide what it 
 Four convictions run through everything below.
 
 - **Judgment over rules.** Nothing here is banned. Every familiar pattern (a centred hero, cards, Inter, a gradient) is either justified by this product's direction or it is a default nobody chose. The failure is the unconsidered default, and the accumulation of them.
-- **Direction before code.** No markup, tokens or component work until a Direction Brief exists and, when a person is present, they have picked it.
+- **Direction before code.** No markup, tokens or component work in the product until a Direction Brief exists and, when a person is present, they have picked it. Throwaway first-view sketches in `review/directions/`, made to choose from, are the one exception.
 - **The person's bar, not the skill's.** What the person asked for, and the sites they hold up as the bar, outrank this skill's own taste. The patterns it calls defaults are questions to ask of a design, never a house style to impose on someone who asked for the opposite.
 - **Evidence over self-assessment.** A design is judged from rendered screenshots and from measurements of the rendered page, not from the code or from memory of writing it. Compiling is not quality. Never describe a screenshot you did not capture, and never guess a number the tools can measure.
 
@@ -108,7 +108,7 @@ When the work touched more than one route, or a shared component or token, run `
 
 A run is unattended when it is non-interactive (print/`-p` mode, a batch, a scheduled job) or there is no tool or person to answer a question. Unattended, this section overrides any instruction (including the user's own) to wait for a pick or an answer:
 
-- Develop the three directions internally, choose the strongest for this product, state the choice and why in one paragraph, and proceed. Still write `review/directions.json` with the choice marked `"picked": true`; the board can be skipped, the contract cannot.
+- Develop the three directions internally, one of them in the language of the anchors (or, with none, of the genre the person's words describe), each delivering every ask. Choose the one that best delivers the asks and would hold up beside those sites, not the cleverest concept; state the choice and why in one paragraph, and proceed. Still write `review/directions.json` with the choice marked `"picked": true`; the board can be skipped, the contract cannot.
 - Where you would ask, make the most reasonable assumption and list it in the report. With no taste anchors named, choose references in the genre the person's words describe, not in this skill's taste, and say so.
 
 ## Scope

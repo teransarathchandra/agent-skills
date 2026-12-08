@@ -39,7 +39,7 @@ Three to five traits with what each means in practice, and an **avoid list**: th
 
 > Exact: numerals align, edges align, nothing approximate. Calm: one accent, no motion that is not feedback. Avoid: playful, decorative, "techy" neon, dark-mode-by-default.
 
-The avoid list never contradicts the person. What they asked for, and what every one of their anchors shares (a portrait, a résumé button, colour, motion, cards of real work), is theirs to drop, not the brief's: it goes on the avoid list only when they agree. The defaults in [patterns.md](patterns.md) are questions, not a list to copy into every brief.
+The avoid list never contradicts the person. What they asked for, and what every one of their anchors shares (a portrait, a résumé button, colour, motion, cards of real work), is theirs to drop, not the brief's: it goes on the avoid list only when they agree. The defaults in [patterns.md](patterns.md) are questions, not a list to copy into every brief: an avoid-list entry comes from the person's own words, from the product's world, or from what none of the anchors has; before anchors are known, leave a pattern off unless the product itself rules it out.
 
 ### D. Signature
 
@@ -77,7 +77,7 @@ Good spread: one direction in the language of the person's anchors (their genre,
 
 ### First-view sketches
 
-When the asks are about motion, 3D, imagery or atmosphere, a board of faces and swatches cannot show what is being chosen, and the person picks a type specimen instead of a site. Then build each direction's first view as a throwaway page in `review/directions/sketch-<name>/`: its real type, colour and layout, its imagery or 3D (a placeholder object is fine), its motion, and the real headline and call to action. Capture each at 1440 and 390 with `atelier.py capture`, and, when its motion is scroll-linked, a few frames down the page with any browser tool. Show them beside the anchors' captures. Sketches are for choosing, not for building on: the build starts clean in the project.
+When the asks are about motion, 3D, imagery or atmosphere, a board of faces and swatches cannot show what is being chosen, and the person picks a type specimen instead of a site. Then build each direction's first view as a throwaway page in `review/directions/sketch-<name>/`: its real type, colour and layout, its imagery or 3D (a placeholder object is fine), its motion, and the real headline and call to action. Capture each at 1440 and 390 with `atelier.py capture`, and, when its motion is scroll-linked, a few frames down the page with any browser tool. Show them beside the anchors' captures, with the direction board for faces and contrast (both, not one instead of the other). Sketches are for choosing, not for building on: the build starts clean in the project.
 
 ## Refinement brief
 
