@@ -11,7 +11,7 @@ If the built-in `dataviz` skill is available, load it too when drawing charts; t
 3. **Pick the form per question** (table below). Default to a table when users need exact values or need to act on items.
 4. **Define the data relationships and drill paths.** Summary → list → item detail; filters that persist across views; links between related entities.
 5. **Design the states:** live, stale, empty, loading, partial, error, no permission.
-6. **Then style it** within the product's direction. Dashboards still have an identity: through type, numerals, status vocabulary, colour restraint and precision, not decoration.
+6. **Then style it** within the product's direction. Dashboards still have an identity: through type, numerals, status vocabulary, colour restraint and precision, not decoration, unless the person's asks and anchors set a louder level (product.md); then the data still comes first and stays legible.
 
 ## Choosing the form
 

@@ -71,6 +71,7 @@ The ledger is off until you start it (`ledger add --init`, or say yes when Ateli
 | `references/direction.md` | Direction Brief and the three-direction format |
 | `references/typography.md`, `color.md`, `composition.md`, `components.md`, `interaction.md`, `imagery.md` | System and compose decisions |
 | `references/data-products.md` | Dashboards, tables, charts, tools |
+| `references/mobile.md` | Native and cross-platform mobile apps: platform conventions, tokens per stack, device evidence |
 | `references/stack.md` | Platform features, frameworks, headless/component libraries, install policy, default-theme tells |
 | `references/patterns.md` | Before building and during critique: familiar patterns, in context |
 | `references/contract.md` | Writing the direction contract, inferring one from an existing product, and reading its checks |
