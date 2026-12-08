@@ -11,7 +11,7 @@ Design follows from what the product is. Before any visual decision, be able to 
 5. **Market position.** Who it sits beside, and how it should differ from them. A product that looks like its category leader reads as a follower.
 6. **Brand identity.** What already exists: name, logo, colours, type, voice, imagery, prior site. Which parts are deliberate and which are accidents.
 7. **Functional requirements and constraints.** Framework, existing components, data shape, performance budgets, localisation, accessibility obligations, browser support.
-8. **Intended feeling.** Two or three concrete words tied to the use scene ("steady, exact, unhurried"), never generic ones like clean, modern or premium.
+8. **Intended feeling.** Two or three concrete words tied to the use scene ("steady, exact, unhurried"), never generic ones like clean, modern or premium. Generic words the person used are not discarded: they are asks (below).
 
 ## Surface types
 
@@ -24,9 +24,36 @@ The surface decides what success looks like. Classify the surface being designed
 | Commerce | Find, compare, buy | Product imagery, scannable listings, price and option clarity, trust at checkout | Brand theatre that slows buying |
 | Tool / internal app | Complete a task, repeatedly | Efficiency, consistency, keyboard paths, predictable states | Marketing visuals inside working screens |
 | Dashboard / analytics | Monitor, notice, investigate | Information hierarchy, density with legibility, honest data | Big KPI cards and decorative charts |
+| Personal brand / portfolio | Trust a person, remember them, get in touch | The person first (name, face or voice), proof as real work they can see, one clear way to reach them | A concept piece about the person instead of the person |
 | Software product (SaaS app) | Learn, then work in it daily | Clear information architecture, a coherent component language, onboarding and empty states | Landing-page styling applied to the app shell |
 
 A product often has several surfaces. Each gets its own priority inside one shared identity.
+
+## The asks
+
+The person's own words are requirements, however generic they sound. List every quality and feature they named, verbatim, and translate each into what someone will see on this product:
+
+| Ask | Seen as (one example) |
+|---|---|
+| animated, smooth | Sections and type that move into place as you scroll, smooth scrolling, hover responses designed as part of the identity |
+| parallax | Layers that move at different speeds as you scroll, at least between the first view and the next section |
+| 3D | A real 3D object in the first view, lit and moving, not a flat diagram drawn in 3D space |
+| premium, luxury | Large, confident type; generous, exact spacing; rich real imagery; nothing that looks like a template |
+| surprising | One moment the visitor has not seen on other sites in this genre, in the first view or the first scroll |
+
+The list opens the Direction Brief, every direction delivers all of it, and the report says where each was delivered. An ask a direction cannot deliver is said to the person before the pick, never quietly dropped; an ask that conflicts with accessibility is delivered with the accessible fallback (reduced motion, a static image without WebGL), not removed.
+
+## Taste anchors
+
+The sites a person holds up as the bar are the best evidence of what they mean by their words. On a brand, marketing or personal surface with a person present, if they named none, ask for two to four sites they wish theirs felt like (to learn from, not to copy), with "None: show me some" as an option; then capture four to six strong sites in the genre and let them point.
+
+Read three things off the anchors and write them into the brief:
+
+- **Genre:** what kind of site they are (a personal-brand portfolio, a studio showcase, a product launch).
+- **Staples:** what every anchor has, such as the name in huge type, a portrait, project cards with real screenshots, a résumé button, a clear "let's talk". A staple stays unless the person drops it.
+- **Energy:** how much moves, how much colour, how much imagery, how dense; these set the level the build is judged at.
+
+Anchors outrank this skill's own references and its pattern questions: what every anchor shares is the person's choice, not a default.
 
 ## Brand: preserve, extend or replace
 
@@ -44,8 +71,9 @@ Ask only when the answer changes the design and nothing in the project answers i
 - The audience is ambiguous in a way that changes the direction (consumers or procurement teams?).
 - Real material is missing: photos, real numbers, real quotes, the actual product UI.
 - Whether this is a refinement or a redesign.
+- Taste anchors (above), on a brand, marketing or personal surface.
 
-Ask them together, once, with your assumed answer for each so the user can just confirm. Everything else goes into the brief as a stated assumption.
+Ask them together, once, with your assumed answer for each so the user can just confirm. The recommended answer follows the request: never recommend dropping an ask or a staple of the anchors without naming the cost, and when something has a risk, recommend the version that removes the risk and keeps the thing (a CV with the phone number removed; a photo the person provides). Everything else goes into the brief as a stated assumption.
 
 ## Output
 

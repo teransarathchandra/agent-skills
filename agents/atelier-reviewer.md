@@ -9,6 +9,7 @@ Review only from the inputs in your prompt: the capture paths, evidence.md and c
 
 - Open every image you are given. Never describe a capture you did not open.
 - Edit nothing. You have no write tools; do not ask for any.
+- With the person's taste anchors, start there: beside their anchors, would they pick the build, and what makes it lose? Then check every ask from the brief's "Asked for" in the captures, and name each one missing, watered down or traded for the concept.
 - With reference captures, start comparatively: next to each reference, what specifically makes the build look less finished, less specific or more generic? Rank those gaps above rubric findings.
 - Return findings ordered by impact. Each one gives the evidence (which capture, where), why it matters for this product, and a concrete fix.
 - Answer each rubric heading in a line or two, and name the strongest thing in the design so the fixes do not erode it.

@@ -4,7 +4,7 @@ The Direction Brief is the design decision. Everything later (tokens, layout, co
 
 ## The brief
 
-Open with the product summary from [product.md](product.md), then:
+Open with the product summary from [product.md](product.md), then **Asked for**: the person's asks, verbatim, each with what it will look like here (product.md, "The asks"), and, when they named sites, their taste anchors with the genre, staples and energy read off them (product.md, "Taste anchors"). Then:
 
 ### A. Concept
 
@@ -15,6 +15,8 @@ One or two sentences that make decisions. A concept is useful if it tells you wh
 - Works: "A late-night record-shop wall: sleeves crammed edge to edge, hand-cut price stickers, colour everywhere and type as loud as the covers." This implies a dense tiled grid, a saturated multi-colour palette, condensed display type and very little empty space.
 
 Test: replace the product name with a competitor's. If the concept still fits as well, it is not specific enough.
+
+"Premium" fails as a concept, not as an ask. When the person used such words they stay in "Asked for", and the concept has to deliver them: a clever concept that leaves out what they asked for is the wrong concept. On a personal surface, the concept serves the person (who they are, what they made, how to reach them); a metaphor about their work that replaces them is a failure, however apt.
 
 ### B. References
 
@@ -27,6 +29,8 @@ Two or three, from anywhere: products, publications, buildings, packaging, signa
 
 References are lenses, not templates. Never recreate a specific site's layout, art or branding.
 
+**The person's taste anchors come first.** Capture every one, take their staples and energy as the bar, and take principles from them as from any reference. Your own picks add to them and never replace them; with no anchors, pick sites in the genre the person's words describe (product.md), not sites that suit this skill's taste.
+
 **Reference captures are mandatory.** Besides any non-web references, name at least two live websites or products that are genuinely excellent in this category (not merely similar), and capture each one at 1440 with `atelier.py capture … --out review/references/<name>` ([evidence.md](evidence.md#measuring-the-references)), which gives its screenshot and its measured anatomy. Open each capture to confirm it loaded (cookie walls and blank pages do not count; pick another site). List the folders in the brief. These reference captures are the quality bar for the critique: the finished page goes side by side with them. The only exception is a run with no browser or no web access; then write "Reference captures: not possible (reason)" in the brief and the report.
 
 ### C. Personality
@@ -34,6 +38,8 @@ References are lenses, not templates. Never recreate a specific site's layout, a
 Three to five traits with what each means in practice, and an **avoid list**: the traits that would be easy to fall into and wrong for this product.
 
 > Exact: numerals align, edges align, nothing approximate. Calm: one accent, no motion that is not feedback. Avoid: playful, decorative, "techy" neon, dark-mode-by-default.
+
+The avoid list never contradicts the person. What they asked for, and what every one of their anchors shares (a portrait, a résumé button, colour, motion, cards of real work), is theirs to drop, not the brief's: it goes on the avoid list only when they agree. The defaults in [patterns.md](patterns.md) are questions, not a list to copy into every brief.
 
 ### D. Signature
 
@@ -67,7 +73,11 @@ With a person present, also render the three as a direction board ([evidence.md]
 
 When the product already has pages (a refinement, or a redesign of something that runs), also try the three on it with `atelier.py tryon` ([tryon.md](tryon.md)): the real page in each direction, with what each would break there (text that fails contrast only in that direction, a face that cuts a label, how much of the first view is imagery no palette will touch). A direction that looks right as a specimen and fails on the product's own pages is fixed or dropped before anyone picks it. Unattended, read the try-on before choosing, and name what it showed in the paragraph that explains the choice.
 
-Good spread: one direction that sits close to the product's category expectations but executes them unusually well, one that leans into the product's most distinctive truth, and one that takes a bigger risk. A spread where all three would share one layout fails.
+Good spread: one direction in the language of the person's anchors (their genre, staples and energy; without anchors, the category's expectations) executed better than any of them, one that leans into the product's most distinctive truth, and one that takes a bigger risk. Every direction delivers every ask. A spread with no direction in the anchors' language fails, and so does one where all three would share one layout. Recommend the direction that best delivers the asks and would hold up beside the anchors, not the cleverest concept.
+
+### First-view sketches
+
+When the asks are about motion, 3D, imagery or atmosphere, a board of faces and swatches cannot show what is being chosen, and the person picks a type specimen instead of a site. Then build each direction's first view as a throwaway page in `review/directions/sketch-<name>/`: its real type, colour and layout, its imagery or 3D (a placeholder object is fine), its motion, and the real headline and call to action. Capture each at 1440 and 390 with `atelier.py capture`, and, when its motion is scroll-linked, a few frames down the page with any browser tool. Show them beside the anchors' captures. Sketches are for choosing, not for building on: the build starts clean in the project.
 
 ## Refinement brief
 
@@ -79,6 +89,8 @@ When product.md says preserve, write the brief as a description of the existing 
 - Would a competitor's name fit just as well?
 - Is every reference reduced to a principle?
 - Is the signature from the product, or bolted on?
-- Does the avoid list name the defaults this category usually falls into?
+- Does the avoid list name the defaults this category usually falls into, and leave out everything the person asked for and every staple of their anchors?
+- Is every ask in "Asked for", with what it will look like, and does every direction deliver it?
+- Is one direction in the language of the anchors, executed better than they are?
 - If the ledger is kept, did `ledger check` call the palette or faces close to another project, and does the brief justify that from this product's world?
 - Does the picked entry in `review/directions.json` carry the brief's stances, with every rejected pattern in its avoid list?

@@ -28,9 +28,10 @@ Spawn a fresh, read-only subagent with no access to the build conversation. Use 
 - the Direction Brief (concept, references, personality and avoid list, signature, rationale) and the path of `review/directions.json`;
 - the paths of this file, [patterns.md](patterns.md) and [evidence.md](evidence.md);
 - the product summary, and the surface type;
-- the reference captures from direction.md, if any.
+- the reference captures from direction.md, if any, with the person's taste anchors marked as theirs;
+- the asks from the brief's "Asked for", verbatim.
 
-With reference captures, the reviewer's first question is comparative: "Put the build next to each reference. What specifically makes the build look less finished, less specific or more generic?" Rank those gaps above rubric findings. A build that only passes the rubric but loses clearly to its references has not passed.
+With taste anchors, the reviewer's first question is the person's: "Shown the build beside their anchors, would they pick the build? What makes it lose?" Then, with any reference captures, the comparative question: "Put the build next to each reference. What specifically makes the build look less finished, less specific or more generic?" Rank those gaps above rubric findings. A build that only passes the rubric but loses clearly to its references has not passed.
 
 With evidence.md, its measured rows are facts the reviewer cites, not re-judges from pixels; uncertain rows are leads to confirm in the captures; pattern questions are checked against the brief. Its "States" section lists what each open menu, dialog or state adds, measured. Its "Direction conformance" table says where the build left its own direction, measured; the reviewer judges whether the build or the contract should give way. Its "Against the references" table gives the comparative question numbers (the build's eleven type sizes beside the references' five); a note there is a lead to look at in the sheet, not a defect by itself.
 
@@ -39,6 +40,8 @@ Instruct it: review only from these inputs; edit nothing; open every image; retu
 When no subagent tool exists, do the review yourself as a separate step: re-read only the brief and the captures, not your build notes, and start the report with "Same-context review (no subagent available)".
 
 ## Rubric
+
+**The asks.** Is every ask visible in the captures, at the level the anchors set? Name each one that is missing, watered down or traded for the concept. On a personal surface: is the person themselves at the centre, or a metaphor about them?
 
 **Identity.** Is there a recognisable visual identity? Does it feel specific to this product? Could the same direction be applied unchanged to hundreds of unrelated sites?
 
@@ -73,7 +76,7 @@ For each pass:
 5. Recapture the same viewports and states into the next pass folder, with `--compare` pointing at the previous `evidence.json`.
 6. Compare before and after for each fix: improved, unchanged, or regressed, using the captures and evidence.md's resolved, new and persisting lists. A regression, or a new measured finding, is fixed before anything else. Fix a value where evidence.md's "Set by" names it (the rule, file and line, or the token), not with an override on top. A measured finding that should stay goes in `review/accepted.json` with its reason ([ci.md](ci.md)), never only in the report's prose; it is then listed as accepted, not open.
 
-After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. The verification review's open findings go in the report as remaining issues.
+After two passes, continue only if a person is present and asks for more, or stop earlier than two only when the first review finds nothing material. A missing ask, or a build that loses clearly beside the anchors, is material however clean evidence.md is. The verification review's open findings go in the report as remaining issues.
 
 ## Change log
 
