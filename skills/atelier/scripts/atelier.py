@@ -5180,7 +5180,7 @@ def tryon_page(browser, url: str, w: int, args, opts: Dict, init: Optional[str],
             page.wait_for_timeout(300)
             after = page.evaluate("atelierAdaptProbe(false)")
             avail = page.evaluate("n => atelierFaceAvailable(n)", named)
-            row.update(info=info, applied=applied, faces={n: bool(avail.get(n)) for n in named}, colours=plan["colours"],
+            row.update(info=info, applied=applied, faces={n: bool(avail.get(n)) for n in named}, colours=plan["colours"], source=src,
                        fit=tryon_fit(before, after, w), image_share=scan.get("imageShare", 0), imagery=scan.get("imagery", []),
                        gradients=scan.get("gradients", 0), frames=scan.get("frames", 0))
         m = page.evaluate("atelierMeasure()")
@@ -5208,10 +5208,18 @@ def tryon_new_contrast(row: Dict, original: Dict) -> List[Dict]:
     """Contrast failures in the direction that the page does not already have: the direction's own. A failure is the
     page's when, at the same element, the pair that failed as built becomes this pair under the plan (each colour
     mapped, or kept). A selector alone is a label: repeated cards share one, and one card failing as built must not
-    hide a new failure on the others."""
+    hide a new failure on the others. A colour with alpha, or under an ancestor's opacity, is measured composited, a
+    colour the plan has no key for: it goes through the same remap (a mix of two roles becomes the same mix of the
+    direction's two), and a composite is matched within the remap's tolerance."""
     plan = row.get("colours") or {}
+    src, tgt = row.get("source"), (row.get("info") or {}).get("targets")
     def becomes(old: str, new: str) -> bool:
-        return new in (old, plan.get(old))
+        if new in (old, plan.get(old)):
+            return True
+        if old in plan or not (src and tgt and _is_hex(old) and _is_hex(new)):
+            return False
+        r = remap_colour(old, src, tgt)
+        return r is not None and delta_e(hex_to_rgb(new), hex_to_rgb(r[0])) <= TRYON_TOLERANCE
     out = []
     for f in row["contrast"]:
         pair = _pair(f)

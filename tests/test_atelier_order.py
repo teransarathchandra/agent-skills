@@ -82,7 +82,8 @@ class Captured(unittest.TestCase):
 
     def test_the_reversed_nav_and_the_moved_title_are_found_and_nothing_else(self):
         self.assertEqual({k for k, _ in self.of("focus-order")}, {"focus-order|nav#top"})
-        self.assertEqual({k for k, _ in self.of("reading-order")}, {"reading-order|div#feature", "reading-order|article#news"})
+        self.assertEqual({k for k, _ in self.of("reading-order")}, {"reading-order|div#feature", "reading-order|article#news",
+                                                               "reading-order|div#tools"})  # a disabled button is no Tab stop
         nav = next(f for f in self.ev["findings"] if f["key"] == "focus-order|nav#top")
         self.assertIn('"Rules" is seen 1st and read 3rd', nav["what"])
         news = next(f for f in self.ev["findings"] if f["key"] == "reading-order|article#news")

@@ -716,6 +716,10 @@
   }
 
   var FOCUSABLE = INTERACTIVE;
+  /** A stop Tab lands on: focusable, not disabled (itself or by its fieldset), not taken out with tabindex="-1", not inert. */
+  function tabStop(el) {
+    return el.matches(FOCUSABLE) && !el.matches(":disabled") && el.getAttribute("tabindex") !== "-1" && !el.closest("[inert]");
+  }
 
   /**
    * Reading order against what is seen. Only flex and grid containers that can reorder (a reversed direction, an
@@ -772,7 +776,7 @@
       placed.forEach(function (c) {
         if (!visible(c.el) || ariaHidden(c.el)) return;
         var text = (c.el.innerText || "").replace(/\s+/g, " ").trim();
-        var focusables = (c.el.matches(FOCUSABLE) ? 1 : 0) + c.el.querySelectorAll(FOCUSABLE).length;
+        var focusables = [c.el].concat(Array.prototype.slice.call(c.el.querySelectorAll(FOCUSABLE))).filter(tabStop).length;
         kids.push({ el: c.el, cs: c.cs, r: c.el.getBoundingClientRect(), text: text, focusables: focusables, dom: kids.length });
       });
       if (kids.length < 2) continue;

@@ -131,6 +131,21 @@ class Report(unittest.TestCase):
         row = {"contrast": [same, other], "colours": {"#999999": "#777777", "#ffffff": "#121212"}}
         self.assertEqual(at.tryon_new_contrast(row, original), [other])  # the first is the old failure, repainted
 
+    def test_a_composited_colour_is_matched_through_the_same_remap(self):
+        # Text at 50% alpha is measured as a mix the plan has no key for; repainted, it is the same mix of the direction's
+        # two, so the failure is the page's. A colour the remap does not give is still the direction's.
+        src, tgt = {"ground": "#ffffff", "ink": "#222222"}, {"ground": "#121212", "ink": "#eeeeee"}
+        faint = at._mix("#ffffff", "#222222", 0.3)
+        now = at.remap_colour(faint, src, tgt)[0]
+        original = {"contrast": [{"where": "p.note", "key": f"contrast|{faint}|#ffffff|False", "what": "x"}]}
+        same = {"where": "p.note", "key": f"contrast|{now}|#121212|False", "what": "y"}
+        other = {"where": "p.note", "key": "contrast|#7a1f1f|#121212|False", "what": "z"}
+        row = {"contrast": [same, other], "colours": {"#ffffff": "#121212", "#222222": "#eeeeee"},
+               "source": src, "info": {"targets": tgt}}
+        self.assertNotIn(faint, row["colours"])
+        self.assertEqual(at.tryon_new_contrast(row, original), [other])
+        self.assertEqual(at.tryon_new_contrast(dict(row, source=None), original), [same, other])  # without the remap, unmatched
+
     def test_a_width_that_failed_is_a_row_not_the_end(self):
         ok = {"contrast": [], "faces": {}, "fit": [], "applied": {}, "image_share": 0, "shot": "1440.png",
               "info": {"kept": [], "kept_count": 0, "notes": [], "targets": {}}}

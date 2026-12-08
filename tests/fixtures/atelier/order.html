@@ -8,7 +8,8 @@
      pushed below the first view at 390, and a second link styled exactly like it. Near misses: grid placement that keeps
      the source order, `order` on an empty decoration, a reversed row with one child, a reversed but aria-hidden row, a
      plain row, a reversed list of absolutely positioned children, a row with a child nudged by relative position (no reorder), a two-column grid read column by column, and a news card whose
-     date sits beside its source: content moved (a question), but its two links keep their order, so Tab is not wrong. -->
+     date sits beside its source: content moved (a question), but its two links keep their order, so Tab is not wrong; and a
+     toolbar whose disabled button moves to the end while its links keep their order (Tab skips a disabled control). -->
 <style>
   body { margin: 0; font: 16px/1.5 Arial, sans-serif; color: #222; background: #fff; }
   .top { display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 16px; padding: 16px 32px; }
@@ -30,6 +31,7 @@
   .cols .intro { grid-area: intro; } .cols .socials { grid-area: socials; } .cols .links { grid-area: links; }
   .news { display: grid; grid-template-areas: "src date" "title title"; justify-content: start; gap: 0 16px; padding: 0 32px; }
   .news .src { grid-area: src; } .news .date { grid-area: date; } .news h3 { grid-area: title; margin: 0; }
+  .tools { display: flex; gap: 8px; padding: 0 32px; } .tools button { order: 1; }
   .banner { display: none; }
   @media (min-width: 600px) and (max-width: 1100px) {
     .banner { display: block; position: fixed; top: 0; left: 0; right: 0; height: 260px; background: #111; color: #fff; padding: 16px; z-index: 10; }
@@ -53,6 +55,7 @@
   <div class="plain" id="plain"><a href="#x">First</a><a href="#y">Second</a></div>
   <div class="cols" id="cols"><p class="intro">Your blueprint for a calmer harbour.</p><ul class="socials"><li><a href="#s">Social</a></li></ul><dl class="links"><dt>Office</dt><dd><a href="#l">About</a></dd><dd><a href="#m">Contact</a></dd></dl></div>
   <article class="news" id="news"><a class="src" href="#src">harbour.example</a><h3><a href="#t">New tide gauges</a></h3><time class="date">6 months ago</time></article>
+  <div class="tools" id="tools"><button type="button" disabled>Archive</button><a href="#e">Edit</a><a href="#f">Share</a></div>
   <div class="stack" id="stack"><span class="one">Layer one</span><span class="two">Layer two</span></div>
   <div class="nudge" id="nudge"><p style="margin-left: 200px">Nudged first</p><p class="late">Nudged second</p></div>
 </body>
