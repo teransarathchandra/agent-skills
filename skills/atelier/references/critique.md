@@ -43,6 +43,8 @@ When no subagent tool exists, do the review yourself as a separate step: re-read
 
 **The asks.** Is every ask visible in the captures, at the level the anchors set? Name each one that is missing, watered down or traded for the concept. On a personal surface: is the person themselves at the centre, or a metaphor about them?
 
+**Platform (mobile apps).** Does it feel at home on iOS and Android (navigation, gestures, controls, type scale, safe areas), or like a website in a phone frame? See [mobile.md](mobile.md).
+
 **Identity.** Is there a recognisable visual identity? Does it feel specific to this product? Could the same direction be applied unchanged to hundreds of unrelated sites?
 
 **Art direction.** Is the concept visible consistently? Are the references translated into principles rather than copied? Do the choices support the personality, and avoid what the avoid list names?

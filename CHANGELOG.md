@@ -17,6 +17,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
   - **Taste anchors:** on a brand, marketing or personal surface with no sites named, the skill asks for two to four the person wishes theirs felt like. They are captured first and outrank the skill's own references. What every anchor shares (its staples) stays off the avoid list unless the person drops it.
   - **The pick:** one direction must be in the anchors' language, executed better than any of them. When the asks are about motion, 3D or imagery, each direction's first view is sketched and captured beside the anchors, because a board of type and swatches cannot show any of those.
   - **Recommended answers** never drop an ask or a staple without naming the cost; they offer the safe version (a CV with the phone number removed, not no CV).
+  - **Every kind of product:** the asks and the anchors now apply to all of them, not only brand sites. Anchors are products of the same kind as the one being built: sites, apps, work tools or dashboards. The asks table gains "fast", "simple", "native feel" and "playful". The library guidance no longer holds back 3D, smooth scrolling or scroll-linked motion the person asked for.
+  - **Mobile apps** (`references/mobile.md`), a new surface:
+    - the platform's conventions (iOS HIG, Material 3) as staples, and tokens in each stack's own mechanism (SwiftUI, Compose, Flutter, React Native);
+    - reach, safe areas, springs, haptics and reduced motion;
+    - 44 pt and 48 dp targets, and the largest text sizes;
+    - evidence from a simulator or device (`simctl`, `adb`, `performAccessibilityAudit`, Espresso checks), because `capture` reads web pages only; a web build as a measured proxy; and `atelier.py sheet` beside the anchors' screens;
+    - a "Platform" question in the critique.
   - **Motion the person asked for** is designed as a system, not capped at one set piece. Zero measured findings is hygiene, not done: a missing ask, or a build that loses beside the anchors, is material. Adds a "Personal brand / portfolio" surface.
 - `atelier` 0.12.0: every `capture` and `report` now looks for `focus-order` and `reading-order`, and `capture` writes a squint view at each width by default. `focus-order` is measured and cannot be accepted, so a CI gate (`atelier.py check`) that passed on 0.11 can fail on it after the upgrade with no change to the product; fix the layout or baseline it (`references/ci.md`).
 

@@ -100,6 +100,20 @@ class AtelierRegressions(unittest.TestCase):
         agent = (SKILL.parent.parent / "agents" / "atelier-reviewer.md").read_text(encoding="utf-8")
         self.assertIn("taste anchors", agent)
 
+    def test_every_kind_of_product_gets_the_persons_bar_and_apps_have_a_path(self):
+        # The asks and the anchors are not only for portfolios; native apps get their own evidence path, since capture
+        # reads web pages only.
+        skill, product, mobile = read("SKILL.md"), read("references/product.md"), read("references/mobile.md")
+        self.assertIn("For any new surface or redesign with a person present", skill)
+        self.assertIn("references/mobile.md", skill)
+        self.assertIn("| Mobile app (native or cross-platform) |", product)
+        self.assertIn("apps for an app, tools for a tool", product)
+        for phrase in ["xcrun simctl io booted screenshot", "adb exec-out screencap -p", "performAccessibilityAudit",
+                       "44×44 pt", "48×48 dp", "Not rendered on a device", "atelier.py sheet"]:
+            self.assertIn(phrase, mobile)
+        self.assertIn("**Platform (mobile apps).**", read("references/critique.md"))
+        self.assertIn("the person asked for 3D", read("references/stack.md"))
+
     def test_measured_evidence_round(self):
         skill, critique = read("SKILL.md"), read("references/critique.md")
         for phrase in ["scripts/atelier.py capture", "--pseudo-locale", "--compare", "review/STATE.md",
