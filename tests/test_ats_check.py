@@ -96,6 +96,24 @@ class CheckDocxTests(unittest.TestCase):
         result = self.check(document=body([para(CONTACT), para("My Journey", style="Heading1"), para("Did work.")]))
         self.assertTrue(any("heading" in w.lower() for w in result["warnings"]))
 
+    def test_professional_qualifications_heading_is_known(self):
+        extra = [para("Professional Qualifications", style="Heading1"), para("Member, a fictional accounting body")]
+        result = self.check(document=body(clean_paragraphs() + extra))
+        self.assertEqual(result["warnings"], [])
+
+    def test_professional_qualifications_does_not_replace_education(self):
+        items = [para(CONTACT)]
+        for heading in ["Summary", "Skills", "Experience", "Professional Qualifications"]:
+            items += [para(heading, style="Heading1"), para("Did work.")]
+        result = self.check(document=body(items))
+        self.assertTrue(any("Education" in w for w in result["warnings"]))
+
+    def test_referees_heading_is_known(self):
+        for heading in ["Referees", "References"]:
+            extra = [para(heading, style="Heading1"), para("Name, Title, Employer")]
+            result = self.check(document=body(clean_paragraphs() + extra))
+            self.assertEqual(result["warnings"], [], heading)
+
     def test_mixed_date_styles_warn(self):
         result = self.check(document=body(clean_paragraphs() + [para("Role two 03/2019 - 12/2019")]))
         self.assertTrue(any("date" in w for w in result["warnings"]))
@@ -165,6 +183,15 @@ class MainTests(unittest.TestCase):
             code, out = self.run_main([str(cv)])
             self.assertEqual(code, 0)
             self.assertIn("Papyrus", out)
+
+    def test_terms_file_with_no_terms_exits_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cv = write_docx(tmp)
+            terms = Path(tmp) / "terms.txt"
+            terms.write_text("# title\n# ad: https://example.com/1\n\n", encoding="utf-8")
+            code, out = self.run_main([str(cv), "--terms", str(terms)])
+            self.assertEqual(code, 2)
+            self.assertNotIn("100%", out)
 
     def test_missing_file_exits_2(self):
         code, _ = self.run_main(["/no/such/cv.docx"])

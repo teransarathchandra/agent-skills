@@ -7,6 +7,7 @@ An applicant tracking system (ATS) turns the CV into plain text and matches it a
 - Layout
 - Summary
 - Keywords from the ad
+- No ad yet: the market keyword list
 - Bullets that show results
 - One version per region
 - File format
@@ -46,6 +47,16 @@ Recruiters search the ATS for the ad's own terms, and many systems rank by them.
 
 Tailor per job by reordering Skills and bullets and adjusting the summary. Do not keep a different set of facts per job.
 
+## No ad yet: the market keyword list
+
+When the candidate wants a base CV for a job title and country before there is one ad to tailor to, measure it against the market instead of a single ad.
+
+1. Find 5 to 8 recent (last 60 days), real ads for that title in that country, from the role profile's job sites or ones the candidate links, and read each in full. If fewer than five exist, say so and use what there is; with only one, tailor to that ad as above instead. Never invent or summarise an ad from memory.
+2. Write the terms to `market-terms.txt` in the usual `terms.txt` format, and keep a term only when at least two of the ads use it. Start the file with comment lines for the title, the country, the month it was built, and one `# ad: <URL>` line per ad.
+3. Put a term in the CV only where the evidence supports it, exactly as for a single ad. A frequent term the candidate has no evidence for is a gap to raise with them, never a keyword to add.
+4. Run `python scripts/ats_check.py CV.docx --terms market-terms.txt` and report the result as "N of M market terms covered" (the checker refuses a list with no terms, so never report coverage of an empty list), with the missing ones and why each is missing. It is a guide to what the market asks for, not a score.
+5. When a real ad comes, tailor to that ad's own terms (step 5 of the skill). Rebuild the market list when it is older than about three months.
+
 ## Bullets that show results
 
 - **Action, then result, then how:** "Cut CI build time from 20 to 6 minutes by caching dependencies and splitting test stages." Start with a past-tense verb for past work and present tense for the current role.
@@ -63,7 +74,7 @@ Tailor per job by reordering Skills and bullets and adjusting the summary. Do no
 | Germany, Austria, Switzerland | A4 | Local language if the ad is in it | A photo and date of birth are still common but optional; leave them out unless the candidate wants them |
 | Rest of the EU | A4 | UK, or the ad's language | Follow the ad; Europass is optional |
 | India | A4 | UK | Leave out personal details (father's name, religion, date of birth) that older templates include |
-| Sri Lanka | A4 | UK | Leave out the NIC number always, and the date of birth, religion and marital status that older local templates include; a photo is optional and best left out |
+| Sri Lanka | A4 | UK | Leave out the NIC number always, and the date of birth, religion and marital status that older local templates include; a photo is optional and best left out. Local CVs usually end with two non-related referees: ask the candidate, and recommend two, each with the referee's consent |
 | Gulf states | A4 | UK | Nationality, visa status and a photo are often expected; ask the candidate what to include |
 | Japan, Korea | A4 | The ad's language | Local employers may want a local-format form (in Japan, the rirekisho); ask before building one. International firms accept an English CV |
 

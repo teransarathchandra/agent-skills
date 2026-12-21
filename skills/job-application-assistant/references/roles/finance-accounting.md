@@ -46,6 +46,13 @@ Load this when the person works in accounting, bookkeeping, finance, payroll, au
 - Keywords from the ad: month-end close, reconciliation, accounts payable, general ledger, financial reporting, IFRS, GAAP, variance analysis, budgeting, forecasting, payroll, VAT or sales tax, audit, ERP, SAP, Xero, QuickBooks, advanced Excel.
 - Qualifications depend on country. CPA is licensed by national or state bodies: AICPA and state boards for the US (aicpa-cima.com), CPA Australia (cpaaustralia.com.au), CPA Canada for Canada. ACCA (accaglobal.com) is often named in UK, Irish, Gulf, African and Asian ads; check the target ads. CIMA is offered through the CIMA and AICPA site (aicpa-cima.com). An ad may name one of these as required or preferred, or accept part-qualified candidates. Check the ad and the country; a credential from one country may not be recognised in another.
 
+### Sri Lanka
+
+- Bodies and designations: CA Sri Lanka (the Institute of Chartered Accountants of Sri Lanka; examinations at Business Level, CL and SL, then Capstone, as casrilanka.com names them); AAT Sri Lanka (MAAT for members, SAT for senior members, FMAAT for fellows; MAAT through the examinations needs the final examination plus a year of practical training or experience); CMA Sri Lanka (ACMA and FCMA; CIMA members also use ACMA and FCMA, so always write the body's name next to the letters: "ACMA (CMA Sri Lanka)"). Ads often accept a part-qualified candidate ("CA, CIMA or ACCA part-qualified"); write the highest level passed and any level in progress, each labelled: "CA Sri Lanka: Business Level passed; Corporate Level in progress", never "CA".
+- Write each local standard with its international name once, so ads in either form match: "SLFRS / LKAS (IFRS / IAS)", "Sri Lanka Auditing Standards, SLAuS (ISA)".
+- Local tax and statutory terms, only where the evidence shows the work: VAT, Social Security Contribution Levy (SSCL), Withholding Tax (WHT), Stamp Duty, Advance Personal Income Tax (APIT), RAMIS e-filing, Inland Revenue Department (IRD), EPF / ETF.
+- Job sites for the [market keyword list](../ats-cv.md#no-ad-yet-the-market-keyword-list): topjobs.lk, xpress.jobs and LinkedIn Jobs (Sri Lanka).
+
 ## Portfolio and work samples
 
 - Not expected. FP&A and finance systems ads sometimes ask for a model or Excel test.
@@ -56,6 +63,7 @@ Load this when the person works in accounting, bookkeeping, finance, payroll, au
 - "Years of accounting experience": count roles where the ledger, payables, receivables or reporting was the main job.
 - "Experience with SAP, Xero, QuickBooks, Excel": answer from `experience.items`, with years.
 - "Are you qualified or part-qualified (ACCA, CPA, CIMA)?": answer as it is: stage and body, or none; never round up "part-qualified" to "qualified".
+- "Are you an AAT member, or at which CA Sri Lanka level?": the designation held (MAAT); for CA Sri Lanka, the highest level passed, plus the level in progress where the form has a place for it. When a dropdown offers only levels, pick the highest one passed, never one in progress; when it is unclear which the form means, ask the candidate.
 - "Right to work" and licence status: facts; answer as it is.
 
 ## Answer-bank experience keys
@@ -79,3 +87,10 @@ Checked 2026-11:
 - Unverified: CPA Canada (cpacanada.ca blocked automated access); confirm the designation there.
 - Unverified: payroll certifications (such as those from the American Payroll Association); the issuer's page blocked automated access.
 - Unverified: confirm which credential each target ad names; no job ads were sampled for this profile.
+
+Checked 2026-12:
+- AAT Sri Lanka (aatsl.lk/member/membership-information): MAAT, SAT and FMAAT; practical training or experience for MAAT. Confirmed live.
+- CMA Sri Lanka (cma-srilanka.org/membership.html): ACMA and FCMA. Confirmed live.
+- CA Sri Lanka (casrilanka.com): Business Level, CL, SL and Capstone examinations named in current notices. Confirmed live.
+- Inland Revenue Department (ird.gov.lk/en/sitepages/default.aspx): SSCL and APIT (the site spells it "Advance" and "Advanced"). Confirmed live.
+- Unverified: confirm the full CA Sri Lanka stage list and the ACA and FCA letters (the curriculum page lists them in an image); AAT Sri Lanka's exam level names (in PDFs); RAMIS as the IRD's online filing system (the site does not expand it).
