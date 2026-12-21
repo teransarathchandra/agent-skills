@@ -8,7 +8,8 @@ Motion should communicate: feedback that an action registered, where something c
 - **Orientation:** a panel sliding from the side it lives on, a menu growing from its trigger, a view transition that keeps a shared element.
 - **State change:** content updating, a row being added or removed, a value changing.
 - **Hierarchy and attention:** used sparingly, to draw the eye to one thing that just became important.
-- **Character:** at most a single deliberate set piece that expresses the concept (a first-viewport entrance, a signature interaction). Optional, and never copied onto every section.
+- **Character:** unless motion is an ask (next bullet), at most a single deliberate set piece that expresses the concept (a first-viewport entrance, a signature interaction). Optional, and never copied onto every section.
+- **When motion is an ask:** if the person asked for it (animated, smooth, parallax, 3D), motion is part of the identity, not garnish. Design it as a system: smooth scrolling, scroll-linked layers, how each section enters, how type and images respond to the pointer, a first-view set piece. The rules below still hold: transform and opacity, interruptible, content readable before any script, and reduced motion taking it away. Its contract stance is `motion: "expressive"` ([contract.md](contract.md)), so the capture does not flag what was asked for. "One set piece" is the default for a product nobody asked to move, not a cap on what the person asked for.
 
 ## Timing and easing
 

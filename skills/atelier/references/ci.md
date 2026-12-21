@@ -57,6 +57,11 @@ Accessibility is never traded for decoration, so an acceptance of an accessibili
 | text-spacing | WCAG 1.4.12 |
 | text-size | Best practice: the reader's text size (WCAG 1.4.4 is met by zoom) |
 | forced-colours | Best practice: contrast themes |
+| focus-order | WCAG 2.4.3: links, buttons or fields seen in a different order than Tab reaches them |
+
+`reading-order` (moved content, a screen reader's order) and `primary-action` are judgments and design facts: they can be accepted with the reason the order or placement is right for this product.
+
+`focus-order` is new in 0.12 and measured, so a gate that passed on 0.11 can fail on it after an upgrade without any change to the product. Fix the layout (keep the source order and lay it out with the grid instead of `order` or a reversed direction), or, while that is planned, put it in the baseline with `--write-baseline` so it stays visible as known.
 
 `capture` and `report` still write their evidence, then exit 2, as `check` does: the decisions file is wrong, so fix it before reading the gate. When an accessibility finding is a measurement limit rather than a failure (for example, text the tool measured against the wrong background), say so in the report, and put it in the baseline (below), where it stays visible as known, not decided.
 

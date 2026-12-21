@@ -75,6 +75,9 @@ class Dossier(unittest.TestCase):
         (sv / "survey.json").write_text(json.dumps({"routes": [{"route": "/"}, {"route": "/a"}], "captured_at": "now", "setup": [],
                                                     "findings": [{"what": "5 distinct type sizes across 2 routes"}]}), encoding="utf-8")
         (r / "compare.png").write_bytes(PNG)
+        (r / "tryon").mkdir()
+        (r / "tryon" / "index.html").write_text("<!DOCTYPE html><title>Try-on</title>", encoding="utf-8")
+        (r / "tryon" / "tryon.json").write_text(json.dumps({"directions": []}), encoding="utf-8")
         return run(["dossier", str(r)])
 
     def doc(self):
@@ -90,6 +93,8 @@ class Dossier(unittest.TestCase):
         self.assertIn("Resolved since pass0 (2)", doc)
         self.assertIn("No measured finding is open.", doc)
         self.assertIn("Also considered: Tide table.", doc)
+        self.assertIn('href="tryon/index.html">The directions tried on the product</a>', doc)
+        self.assertNotIn(">tryon<", doc, "a try-on is never read as a pass")
         self.assertIn("5 distinct type sizes across 2 routes", doc)
         self.assertIn('src="references/govuk/1440.png"', doc)
         self.assertIn('src="compare.png"', doc)

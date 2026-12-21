@@ -114,10 +114,10 @@ Pick only what the brief's tasks need.
 
 - **Motion** (formerly Framer Motion, React and vanilla) for layout transitions, shared elements, gestures, exit animations.
 - **AutoAnimate** for small list add/remove polish with one line.
-- **GSAP** (with ScrollTrigger) for a single orchestrated set piece or timeline the platform cannot do; now free to use.
+- **GSAP** (with ScrollTrigger) for orchestrated set pieces, timelines and scroll-linked motion the platform cannot do; now free to use.
 - **Lottie / Rive** for authored illustrations that move (Rive for interactive state machines).
-- **three.js / React Three Fiber / OGL** only when the concept is genuinely spatial.
-- Smooth-scroll libraries (Lenis and similar) change how scrolling feels for everyone; use only when the concept depends on it, and keep native behaviour with reduced motion.
+- **three.js / React Three Fiber / OGL** when the concept is genuinely spatial or the person asked for 3D; load it after the first paint, with a still image without WebGL or with reduced motion.
+- Smooth-scroll libraries (Lenis and similar) change how scrolling feels for everyone; use when the concept or the person's asks depend on it (smooth, parallax), and keep native behaviour with reduced motion.
 
 All motion follows interaction.md, including reduced-motion fallbacks.
 

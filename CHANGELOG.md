@@ -6,6 +6,29 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 - `job-application-assistant` 0.5.2: a market keyword list (5 to 8 real ads, terms in at least two) to build and measure a base CV before there is one ad; Sri Lanka in the finance profile (CA Sri Lanka, AAT Sri Lanka and CMA Sri Lanka from their own sites, local standards paired with their IFRS and ISA names, local tax terms and job sites); two referees, with consent, for Sri Lankan CVs; a reworded CV is confirmed with the candidate, not taken as evidence; `ats_check.py` accepts "Professional Qualifications", "Referees" and "References" as headings, and refuses a `--terms` file with no terms instead of reporting 0/0 as 100%.
+- `atelier` 0.12.0, the directions on the product itself, and the order a page is read in. Design and research: `docs/superpowers/specs/2026-12-08-atelier-tryon-and-order.md`; tests: `tests/test_atelier_tryon.py`, `tests/test_atelier_order.py`; validation: `docs/atelier/VALIDATION.md`.
+  - `atelier.py tryon` paints every proposed direction onto a live page of the product before anything is built: colours by role (a role, a mix of two roles, or a step on the grey ladder; colours no role owns stay, with the text on them), faces by family, corners and shadows. It writes a board of the real page in each direction (`review/tryon/index.html`) with what each would break there: contrast failures new to the direction, text a new face cuts off (`tryon-fit`), faces that fall back, and how much of the first view is imagery no palette touches. A simulation for choosing: it writes `tryon.json`, never `evidence.json`. The run dossier links it. New reference: `references/tryon.md`.
+  - `focus-order` and `reading-order`: flex and grid layouts that show content in a different order than keyboard and screen-reader users meet it (WCAG 2.4.3, 1.3.2), with the order seen read by XY-cut so column layouts are not flagged. `focus-order` is measured and cannot be accepted; `reading-order` is uncertain.
+  - `capture --primary SELECTOR`: the primary action the composition chose, at every width: missing or hidden, below the first view, covered, or styled like the controls around it.
+  - A squint view per width (`<width>-squint.png`, the first view blurred) for the reviewer to judge hierarchy against the Compose step's intended order; `--no-squint` skips it.
+
+### Changed
+- `atelier` 0.14.0, the person's bar for every kind of product, and a path for mobile apps. Decisions: `docs/superpowers/specs/2026-12-08-atelier-person-first.md`, "Every kind of product, and mobile apps (0.14.0)".
+  - **Every kind of product:** 0.13's asks and the anchors now apply to all of them, not only brand sites. Anchors are products of the same kind as the one being built: sites, apps, work tools or dashboards. The asks table gains "fast", "simple", "native feel" and "playful". The library guidance no longer holds back 3D, smooth scrolling or scroll-linked motion the person asked for.
+  - **Mobile apps** (`references/mobile.md`), a new surface:
+    - the platform's conventions (iOS HIG, Material 3) as staples, and tokens in each stack's own mechanism (SwiftUI, Compose, Flutter, React Native);
+    - reach, safe areas, springs, haptics and reduced motion;
+    - 44 pt and 48 dp targets, and the largest text sizes;
+    - evidence from a simulator or device (`simctl`, `adb`, `performAccessibilityAudit`, Espresso checks), because `capture` reads web pages only; a web build as a measured proxy; and `atelier.py sheet` beside the anchors' screens;
+    - an app's anchors are saved screenshots of apps, with no web capture required;
+    - a "Platform" question in the critique, asked only of the platforms the app ships to.
+- `atelier` 0.13.0, the person's bar before the skill's taste. A run asked for a "premium, animated, parallax, 3D" personal portfolio, and the person's ideal sites turned out to be personal-brand portfolios. The run delivered a clever concept about the person that passed every measured check, and none of what they meant. Diagnosis and decisions: `docs/superpowers/specs/2026-12-08-atelier-person-first.md`.
+  - **The asks:** the person's own words, generic ones included, are written down verbatim, each with what it will look like. Every direction must deliver them, the reviewer checks them, and the report says where each was delivered. "Premium" still fails as a concept, but no longer as an ask.
+  - **Taste anchors:** on a brand, marketing or personal surface with no sites named, the skill asks for two to four the person wishes theirs felt like. They are captured first and outrank the skill's own references. What every anchor shares (its staples) stays off the avoid list unless the person drops it.
+  - **The pick:** one direction must be in the anchors' language, executed better than any of them. When the asks are about motion, 3D or imagery, each direction's first view is sketched and captured beside the anchors, because a board of type and swatches cannot show any of those.
+  - **Recommended answers** never drop an ask or a staple without naming the cost; they offer the safe version (a CV with the phone number removed, not no CV).
+  - **Motion the person asked for** is designed as a system, not capped at one set piece. Zero measured findings is hygiene, not done: a missing ask, or a build that loses beside the anchors, is material. Adds a "Personal brand / portfolio" surface.
+- `atelier` 0.12.0: every `capture` and `report` now looks for `focus-order` and `reading-order`, and `capture` writes a squint view at each width by default. `focus-order` is measured and cannot be accepted, so a CI gate (`atelier.py check`) that passed on 0.11 can fail on it after the upgrade with no change to the product; fix the layout or baseline it (`references/ci.md`).
 
 ## [0.9.0] - 2026-12-08
 

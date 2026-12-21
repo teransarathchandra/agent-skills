@@ -14,6 +14,7 @@ The tools live in this skill's `scripts/` folder. Call them through `python` (an
 - Colour vision
 - Measuring the references
 - Direction board
+- Try-on
 - Comparison sheets
 - Cross-project ledger
 - Drift from DESIGN.md
@@ -40,6 +41,8 @@ For each width (default 1440, 1024, 390) it loads the page, waits for fonts and 
 - Each state is measured as well as captured ([states.md](states.md)). States that need more than one action (fill and submit a form, open a submenu, press a shortcut), and loading, empty and error states, go in a `--states` file ([states.md](states.md#states-with-steps)).
 - `--pseudo-locale` recaptures the widest and narrowest widths with every visible string (placeholders and button values included) accented and about 40% longer (short labels more), the way translated UI grows. Only layout that newly breaks is reported. Use it on any surface that will be translated, and on any tool with dense labels.
 - `--adapt` recaptures the widest and narrowest widths the way readers set their own browsers: WCAG text spacing, the browser's text size doubled, and light and dark contrast themes. Only what each setting breaks is reported ([User adaptations](#user-adaptations)).
+- `--primary SELECTOR` names the page's primary action, as step 4 decided it. At every width it reports, measured, when the action is missing or hidden (a call to action left in a closed mobile menu), starts below the first view, or is covered at its centre by something painted over it (a cookie banner, a sticky bar); and, uncertain, when other controls in the first view look exactly like it (same fill, text colour, border, weight and height), so nothing marks it as the primary one.
+- Each width also gets a squint view, `<width>-squint.png`: the first view blurred by 8px, the designer's squint test. Only mass, contrast and placement survive it, so it shows what the eye meets first and whether two things compete for it. It carries no finding: the reviewer judges it against the brief's intended order. `--no-squint` skips it.
 - `--compare` takes the previous pass's `evidence.json` and adds "resolved, new, persisting" at the top. This is the before/after record for critique.md's pass loop.
 - `--direction` checks the page against the picked direction ([contract.md](contract.md)): a "Direction conformance" table and `direction` findings.
 - `--references` puts the build's anatomy beside each reference's ([Measuring the references](#measuring-the-references)). Without it, evidence.md lists the build's own anatomy.
@@ -83,6 +86,10 @@ Accessibility findings that are measured are never traded for decoration (SKILL.
 | text-spacing | With WCAG 1.4.12's spacing applied (line height 1.5, letters 0.12em, words 0.16em, paragraphs 2em): text newly cut off by a box that hides overflow, text newly overlapping other text, the page newly scrolling sideways; text whose style attribute holds its line, letter, word or paragraph spacing with !important | `--adapt` only. Text a layered or inline !important keeps from the test spacing is counted as not tested. Scroll containers, fixed or sticky elements and text hidden behind an opaque layer are not judged. Widest and narrowest widths |
 | text-size | The same, with the browser's text size doubled (16 to 32px, the reader's own setting); and, uncertain, the share of text that kept its size because it is set in px | `--adapt` only. Zoom still works, so a px size meets WCAG 1.4.4; it ignores the reader's setting |
 | forced-colours | In light and dark contrast themes (forced colours): a button or field whose only boundary was a fill or shadow and now has none; an SVG icon that keeps its own colour at under 3:1 on the theme's background | `--adapt` only. Text links are not judged: the theme colours them as links. Inline SVG only (an aria-hidden one outside a control is decoration); icon fonts and images are not. Chromium's two emulated palettes, not every Windows theme: an icon's ratio holds against that canvas only |
+| focus-order | Children of a flex or grid container that can reorder (a reversed direction, `order`, explicit grid placement, dense packing) holding links, buttons or fields, seen in a different order than Tab reaches them (WCAG 2.4.3). The order seen is read by XY-cut: rows split by a horizontal gap across every child, then columns, so a two-column block is read column by column | Only those containers and only their own children; absolutely positioned and hidden children, and a child nudged by relative position, are not judged. Cannot be accepted |
+| reading-order | The same, when only text moved (no focusable child changes its order): a screen reader reads in the source order, and whether that changes the meaning (WCAG 1.3.2) is a judgment | Uncertain; may be accepted with the reason the order is fine |
+| primary-action | With `--primary`: the declared primary action missing or hidden, below the first view, or covered at its centre (measured); other controls in the first view with exactly its look (uncertain) | Per width. Covered is judged at its centre only |
+| tryon-fit | In a try-on only, never in evidence.md: text a direction's faces newly cut off or overlap, and the page newly scrolling sideways, compared by element with the same page in its own faces | `tryon` only, and never gated: it is a simulation. Measured with a fallback when the face is not available, and then said |
 | runtime | Console errors, page errors, HTTP 4xx and 5xx | A failed request is listed by scheme, host and path: its query can carry a token or what a form sent |
 
 ## Pattern questions
@@ -126,6 +133,10 @@ python <skill>/scripts/atelier.py board review/directions.json --out review/dire
 `directions.json` is a list of objects: `name`, `concept`, `display` and `body` (font family names), `ground`, `ink`, `muted`, `accent` (hex), optional `sketch` (a small text layout sketch), `sample` (a line of real product copy), `action` (the primary action's label) and `recommended: true` on one. Add each direction's stances (accent budget, type sizes, radii, shadows, motion, avoid list; [contract.md](contract.md)) now: the board shows them under the palette, and once one direction is marked `"picked": true` the same file is the contract the build is checked against. The board shows each direction in its own faces and colours, with the palette and a contrast pre-check (ink, muted and accent on ground; text on accent). Fonts come from Google Fonts unless `--offline`; any face that did not load is marked on the board, so a fallback is never mistaken for the choice.
 
 Fix any FAIL before presenting, or present it with the fix named. Open `board.png`, check it, and show it alongside the written directions. Unattended runs can skip the board.
+
+## Try-on
+
+`atelier.py tryon` paints each proposed direction onto the product's own page and reports what each would break there: [tryon.md](tryon.md). Its one check, `tryon-fit`, is in the table above; nothing it writes is evidence.
 
 ## Comparison sheets
 
