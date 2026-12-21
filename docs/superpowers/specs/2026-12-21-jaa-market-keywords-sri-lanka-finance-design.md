@@ -1,4 +1,4 @@
-# job-application-assistant 0.6.0: market keyword list and Sri Lanka finance
+# job-application-assistant 0.5.2: market keyword list and Sri Lanka finance
 
 Short design (small change).
 
@@ -29,7 +29,7 @@ A candidate often wants the strongest CV for a job title before there is one ad 
 
 - `references/ats-cv.md`: new section "No ad yet: the market keyword list" (method above, file header format with ad links and date, the at-least-two rule, keep only terms with evidence, coverage reported by `--terms`); Sri Lanka row in the region table gains the referee rule.
 - `references/roles/finance-accounting.md`: "Sri Lanka" subsection under Keywords and credentials; local job sites; screening answer for "Are you a member of AAT / at which CA Sri Lanka level?" (stage as it is, never rounded up); Sources updated with the check month.
-- `SKILL.md`: step 2 points to the market keyword list when there is no ad; one "Mistakes to avoid" line on reworded CVs; version 0.6.0.
+- `SKILL.md`: step 2 points to the market keyword list when there is no ad; one "Mistakes to avoid" line on reworded CVs; version 0.5.2 (0.6.0 is reserved for the tracker release in progress).
 - `scripts/ats_check.py`: accept "Professional Qualifications" as an optional section heading (common in Commonwealth CVs), with a test in `tests/test_ats_check.py`.
 - `CHANGELOG.md`: Unreleased entry.
 
