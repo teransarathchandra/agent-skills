@@ -5,7 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
-- `job-application-assistant` 0.5.2: a market keyword list (5 to 8 real ads, terms in at least two) to build and measure a base CV before there is one ad; Sri Lanka in the finance profile (CA Sri Lanka, AAT Sri Lanka and CMA Sri Lanka from their own sites, local standards paired with their IFRS and ISA names, local tax terms and job sites); two referees, with consent, for Sri Lankan CVs; a reworded CV is confirmed with the candidate, not taken as evidence; `ats_check.py` accepts "Professional Qualifications" as a heading.
+- `job-application-assistant` 0.5.2: a market keyword list (5 to 8 real ads, terms in at least two) to build and measure a base CV before there is one ad; Sri Lanka in the finance profile (CA Sri Lanka, AAT Sri Lanka and CMA Sri Lanka from their own sites, local standards paired with their IFRS and ISA names, local tax terms and job sites); two referees, with consent, for Sri Lankan CVs; a reworded CV is confirmed with the candidate, not taken as evidence; `ats_check.py` accepts "Professional Qualifications", "Referees" and "References" as headings, and refuses a `--terms` file with no terms instead of reporting 0/0 as 100%.
 
 ## [0.9.0] - 2026-12-08
 

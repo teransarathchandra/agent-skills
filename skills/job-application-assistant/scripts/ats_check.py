@@ -55,7 +55,7 @@ HEADING_GROUPS = {
     "Skills": (True, {"skills", "technical skills", "core skills", "key skills", "skills and tools"}),
     "Summary": (False, {"summary", "professional summary", "profile", "career summary"}),
     "Other": (False, {"projects", "selected projects", "publications", "certifications",
-                      "professional qualifications",
+                      "professional qualifications", "referees", "references",
                       "certificates", "licenses and certifications", "awards", "languages",
                       "volunteering", "volunteer experience", "interests", "achievements"}),
 }
@@ -221,7 +221,11 @@ def main(argv: list[str] | None = None) -> int:
         if not Path(args.terms).is_file():
             print(f"ats_check: terms file not found: {args.terms}", file=sys.stderr)
             return 2
-        result["keywords"] = keyword_coverage(result["text"], load_terms(args.terms))
+        terms = load_terms(args.terms)
+        if not terms:
+            print(f"ats_check: terms file has no terms: {args.terms}", file=sys.stderr)
+            return 2
+        result["keywords"] = keyword_coverage(result["text"], terms)
     result.pop("text")
 
     if args.json:

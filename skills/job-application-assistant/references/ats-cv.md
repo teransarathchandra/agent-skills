@@ -51,10 +51,10 @@ Tailor per job by reordering Skills and bullets and adjusting the summary. Do no
 
 When the candidate wants a base CV for a job title and country before there is one ad to tailor to, measure it against the market instead of a single ad.
 
-1. Find 5 to 8 recent (last 60 days), real ads for that title in that country, from the role profile's job sites or ones the candidate links, and read each in full. If fewer than five exist, say so and use what there is. Never invent or summarise an ad from memory.
+1. Find 5 to 8 recent (last 60 days), real ads for that title in that country, from the role profile's job sites or ones the candidate links, and read each in full. If fewer than five exist, say so and use what there is; with only one, tailor to that ad as above instead. Never invent or summarise an ad from memory.
 2. Write the terms to `market-terms.txt` in the usual `terms.txt` format, and keep a term only when at least two of the ads use it. Start the file with comment lines for the title, the country, the month it was built, and one `# ad: <URL>` line per ad.
 3. Put a term in the CV only where the evidence supports it, exactly as for a single ad. A frequent term the candidate has no evidence for is a gap to raise with them, never a keyword to add.
-4. Run `python scripts/ats_check.py CV.docx --terms market-terms.txt` and report the result as "N of M market terms covered", with the missing ones and why each is missing. It is a guide to what the market asks for, not a score.
+4. Run `python scripts/ats_check.py CV.docx --terms market-terms.txt` and report the result as "N of M market terms covered" (the checker refuses a list with no terms, so never report coverage of an empty list), with the missing ones and why each is missing. It is a guide to what the market asks for, not a score.
 5. When a real ad comes, tailor to that ad's own terms (step 5 of the skill). Rebuild the market list when it is older than about three months.
 
 ## Bullets that show results
