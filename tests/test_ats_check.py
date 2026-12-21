@@ -96,6 +96,18 @@ class CheckDocxTests(unittest.TestCase):
         result = self.check(document=body([para(CONTACT), para("My Journey", style="Heading1"), para("Did work.")]))
         self.assertTrue(any("heading" in w.lower() for w in result["warnings"]))
 
+    def test_professional_qualifications_heading_is_known(self):
+        extra = [para("Professional Qualifications", style="Heading1"), para("Member, a fictional accounting body")]
+        result = self.check(document=body(clean_paragraphs() + extra))
+        self.assertEqual(result["warnings"], [])
+
+    def test_professional_qualifications_does_not_replace_education(self):
+        items = [para(CONTACT)]
+        for heading in ["Summary", "Skills", "Experience", "Professional Qualifications"]:
+            items += [para(heading, style="Heading1"), para("Did work.")]
+        result = self.check(document=body(items))
+        self.assertTrue(any("Education" in w for w in result["warnings"]))
+
     def test_mixed_date_styles_warn(self):
         result = self.check(document=body(clean_paragraphs() + [para("Role two 03/2019 - 12/2019")]))
         self.assertTrue(any("date" in w for w in result["warnings"]))

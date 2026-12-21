@@ -55,6 +55,7 @@ HEADING_GROUPS = {
     "Skills": (True, {"skills", "technical skills", "core skills", "key skills", "skills and tools"}),
     "Summary": (False, {"summary", "professional summary", "profile", "career summary"}),
     "Other": (False, {"projects", "selected projects", "publications", "certifications",
+                      "professional qualifications",
                       "certificates", "licenses and certifications", "awards", "languages",
                       "volunteering", "volunteer experience", "interests", "achievements"}),
 }
